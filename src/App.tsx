@@ -651,6 +651,25 @@ export default function App() {
     showToast(isNew ? 'Product added to inventory.' : 'Product updated.');
   };
 
+  const handleSaveProductsBulk = (products: Product[]) => {
+    if (products.length === 0) return;
+    setData((prev) => ({
+      ...prev,
+      products: [...products, ...prev.products],
+      auditLogs: pushAudit(
+        prev,
+        'Bulk Products Added',
+        `${products.length} item${products.length === 1 ? '' : 's'} added (${products
+          .slice(0, 3)
+          .map((p) => p.name)
+          .join(', ')}${products.length > 3 ? '...' : ''})`
+      ),
+    }));
+    showToast(
+      `${products.length} ${products.length === 1 ? 'product' : 'products'} added to inventory.`
+    );
+  };
+
   const handleDeleteProduct = (productId: string) => {
     setData((prev) => {
       const target = prev.products.find((p) => p.id === productId);
@@ -2507,6 +2526,7 @@ export default function App() {
               onAddToCart={handleAddProductToCart}
               onOpenCart={() => setActiveView('pos')}
               onSaveProduct={handleSaveProduct}
+              onSaveProductsBulk={handleSaveProductsBulk}
               onDeleteProduct={handleDeleteProduct}
               onAddCategory={handleAddCategory}
               onRenameCategory={handleRenameCategory}

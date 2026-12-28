@@ -7,6 +7,7 @@ import {
   Download,
   FolderCog,
   ImagePlus,
+  Layers,
   Package,
   PackagePlus,
   Palette,
@@ -54,6 +55,7 @@ import { resizeImageToDataUrl } from '../utils/image';
 import { PriceLabelModal } from './PriceLabelModal';
 import { SubcategoryHoverDropdown } from './SubcategoryHoverDropdown';
 import { AmountInput } from './AmountInput';
+import { BulkAddProductsModal } from './BulkAddProductsModal';
 
 const QUICK_PRODUCT_COLORS = [
   '#0f172a',
@@ -89,6 +91,7 @@ interface InventoryViewProps {
   onAddToCart: (productId: string) => void;
   onOpenCart: () => void;
   onSaveProduct: (product: Product, isNew: boolean) => void;
+  onSaveProductsBulk: (products: Product[]) => void;
   onDeleteProduct: (productId: string) => void;
   onAddCategory: (cat: Category) => void;
   onRenameCategory: (catId: string, name: string, type: ItemType, parentId?: string) => void;
@@ -130,6 +133,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   onAddToCart,
   onOpenCart,
   onSaveProduct,
+  onSaveProductsBulk,
   onDeleteProduct,
   onAddCategory,
   onRenameCategory,
@@ -152,6 +156,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
 
   // Product modal
   const [productModalOpen, setProductModalOpen] = useState(false);
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [pSku, setPSku] = useState('');
   const [pName, setPName] = useState('');
@@ -597,6 +602,14 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               Restock Log
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setBulkModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-blue-800 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <Layers className="w-3.5 h-3.5" />
+            Add Multiple
+          </button>
           <button
             type="button"
             onClick={openNewProduct}
@@ -1844,6 +1857,19 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </div>
         </div>
       )}
+
+      <BulkAddProductsModal
+        open={bulkModalOpen}
+        ownerUnlocked={ownerUnlocked}
+        categories={data.categories}
+        mainCategories={mainCategories}
+        categoryMap={categoryMap}
+        childrenMap={subCategoriesByParent}
+        supplierNames={supplierNames}
+        existingSkus={data.products.map((p) => p.sku)}
+        onClose={() => setBulkModalOpen(false)}
+        onSaveBulk={onSaveProductsBulk}
+      />
 
       <PriceLabelModal
         product={labelProduct}
