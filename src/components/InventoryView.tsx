@@ -9,6 +9,7 @@ import {
   ImagePlus,
   Package,
   PackagePlus,
+  Palette,
   Pencil,
   Plus,
   Search,
@@ -53,6 +54,33 @@ import { resizeImageToDataUrl } from '../utils/image';
 import { PriceLabelModal } from './PriceLabelModal';
 import { SubcategoryHoverDropdown } from './SubcategoryHoverDropdown';
 import { AmountInput } from './AmountInput';
+
+const QUICK_PRODUCT_COLORS = [
+  '#0f172a',
+  '#2563eb',
+  '#059669',
+  '#d97706',
+  '#dc2626',
+  '#7c3aed',
+  '#0891b2',
+  '#ec4899',
+];
+
+function normalizeHexColor(raw: string): string | null {
+  const cleaned = raw.trim().replace(/^#/, '');
+  if (/^[0-9a-fA-F]{3}$/.test(cleaned)) {
+    const expanded = cleaned
+      .split('')
+      .map((c) => c + c)
+      .join('')
+      .toLowerCase();
+    return `#${expanded}`;
+  }
+  if (/^[0-9a-fA-F]{6}$/.test(cleaned)) {
+    return `#${cleaned.toLowerCase()}`;
+  }
+  return null;
+}
 
 interface InventoryViewProps {
   data: AppData;
@@ -139,6 +167,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [pImage, setPImage] = useState('');
   const [pImageError, setPImageError] = useState('');
   const [pImageBusy, setPImageBusy] = useState(false);
+  const [pVisualMode, setPVisualMode] = useState<'image' | 'color'>('image');
+  const [pColor, setPColor] = useState('#2563eb');
+  const [pColorInput, setPColorInput] = useState('#2563eb');
   const pImageInputRef = useRef<HTMLInputElement | null>(null);
   const productFormRef = useRef<HTMLFormElement | null>(null);
   const openLabelAfterSaveRef = useRef(false);
@@ -251,6 +282,9 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     setPArrival(todayISO());
     setPImage('');
     setPImageError('');
+    setPVisualMode('image');
+    setPColor('#2563eb');
+    setPColorInput('#2563eb');
     setProductModalOpen(true);
   };
 
@@ -274,6 +308,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     setPArrival(p.arrivalDate || todayISO());
     setPImage(p.image || '');
     setPImageError('');
+    const initialColor = p.color && normalizeHexColor(p.color) ? p.color : '';
+    setPVisualMode(!p.image && initialColor ? 'color' : 'image');
+    setPColor(initialColor || '#2563eb');
+    setPColorInput(initialColor || '#2563eb');
     setProductModalOpen(true);
   };
 
@@ -297,6 +335,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     e.preventDefault();
     if (!pName.trim()) return;
     const cleanSubId = pSubCategoryId.trim() || undefined;
+    const validHex = pVisualMode === 'color' ? normalizeHexColor(pColorInput) || undefined : undefined;
+    const finalImage = pVisualMode === 'image' ? pImage || undefined : undefined;
     const prod: Product = editingProduct
       ? {
           ...editingProduct,
@@ -311,7 +351,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           lowStockThreshold: Number(pLow || 0),
           supplier: ownerUnlocked ? pSupplier.trim() : editingProduct.supplier,
           arrivalDate: pArrival || todayISO(),
-          image: pImage || undefined,
+          image: finalImage,
+          color: validHex,
         }
       : {
           id: genId('p'),
@@ -326,7 +367,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           lowStockThreshold: Number(pLow || 0),
           supplier: pSupplier.trim(),
           arrivalDate: pArrival || todayISO(),
-          image: pImage || undefined,
+          image: finalImage,
+          color: validHex,
         };
     const wasNew = !editingProduct;
     const shouldOpenLabel = wasNew || openLabelAfterSaveRef.current;
@@ -742,8 +784,17 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                           <button
                             type="button"
                             onClick={() => openEditProduct(p)}
-                            title={p.image ? 'Change item picture' : 'Add item picture'}
-                            className="w-10 h-10 rounded-lg border border-slate-200 bg-slate-50 hover:border-blue-400 overflow-hidden shrink-0 flex items-center justify-center transition-colors group"
+                            title={
+                              p.image
+                                ? 'Change item picture'
+                                : p.color
+                                  ? `Color ${p.color} — click to change`
+                                  : 'Add item picture or color'
+                            }
+                            style={!p.image && p.color ? { backgroundColor: p.color } : undefined}
+                            className={`w-10 h-10 rounded-lg border border-slate-200 hover:border-blue-400 overflow-hidden shrink-0 flex items-center justify-center transition-colors group ${
+                              !p.image && p.color ? '' : 'bg-slate-50'
+                            }`}
                           >
                             {p.image ? (
                               <img
@@ -751,6 +802,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                                 alt={p.name}
                                 className="w-full h-full object-cover"
                               />
+                            ) : p.color ? (
+                              <span className="sr-only">{p.color}</span>
                             ) : (
                               <Package className="w-4 h-4 text-slate-400 group-hover:text-blue-600 transition-colors" />
                             )}
@@ -1016,60 +1069,172 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               </button>
             </div>
             <form ref={productFormRef} onSubmit={handleSaveProduct} className="p-6 space-y-4 overflow-y-auto">
-              {/* Item Picture Upload (Available to all roles) */}
-              <div className="flex items-center gap-4 p-3.5 bg-slate-50 border border-slate-200 rounded-xl">
-                <button
-                  type="button"
-                  onClick={() => pImageInputRef.current?.click()}
-                  className="w-16 h-16 rounded-lg border-2 border-dashed border-slate-300 hover:border-blue-500 bg-white overflow-hidden shrink-0 flex items-center justify-center transition-colors"
-                  title="Upload item picture"
-                >
-                  {pImage ? (
-                    <img src={pImage} alt="Product preview" className="w-full h-full object-cover" />
-                  ) : (
-                    <ImagePlus className="w-6 h-6 text-slate-400" />
-                  )}
-                </button>
-                <div className="flex-1 min-w-0">
-                  <div className="text-xs font-semibold text-slate-800">Item Picture (Optional)</div>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    Visible in Inventory & POS. Available for all staff roles to add or update.
-                  </p>
-                  <div className="flex flex-wrap items-center gap-2 mt-2">
+              {/* Item Appearance: Upload Image OR Hex Color (Available to all roles) */}
+              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-slate-800">
+                      Item Picture / Color (Optional)
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Visible in Inventory &amp; POS for all staff roles.
+                    </p>
+                  </div>
+                  <div className="inline-flex items-center p-0.5 bg-slate-200/80 rounded-lg">
                     <button
                       type="button"
-                      disabled={pImageBusy}
-                      onClick={() => pImageInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-md transition-colors disabled:opacity-50"
+                      onClick={() => setPVisualMode('image')}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                        pVisualMode === 'image'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
                     >
                       <Camera className="w-3.5 h-3.5" />
-                      {pImageBusy ? 'Processing...' : pImage ? 'Change Photo' : 'Add Photo'}
+                      Upload Image
                     </button>
-                    {pImage && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPImage('');
-                          setPImageError('');
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-md transition-colors"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        Remove
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => setPVisualMode('color')}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                        pVisualMode === 'color'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <Palette className="w-3.5 h-3.5" />
+                      Use Hex Color
+                    </button>
                   </div>
-                  {pImageError && (
-                    <p className="text-[11px] text-red-600 mt-1">{pImageError}</p>
-                  )}
                 </div>
-                <input
-                  ref={pImageInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handleProductImageChange}
-                  className="hidden"
-                />
+
+                {pVisualMode === 'image' ? (
+                  <div className="flex items-center gap-4">
+                    <button
+                      type="button"
+                      onClick={() => pImageInputRef.current?.click()}
+                      className="w-16 h-16 rounded-lg border-2 border-dashed border-slate-300 hover:border-blue-500 bg-white overflow-hidden shrink-0 flex items-center justify-center transition-colors"
+                      title="Upload item picture"
+                    >
+                      {pImage ? (
+                        <img src={pImage} alt="Product preview" className="w-full h-full object-cover" />
+                      ) : (
+                        <ImagePlus className="w-6 h-6 text-slate-400" />
+                      )}
+                    </button>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={pImageBusy}
+                          onClick={() => pImageInputRef.current?.click()}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-md transition-colors disabled:opacity-50"
+                        >
+                          <Camera className="w-3.5 h-3.5" />
+                          {pImageBusy ? 'Processing...' : pImage ? 'Change Photo' : 'Add Photo'}
+                        </button>
+                        {pImage && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPImage('');
+                              setPImageError('');
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-md transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                      {pImageError && (
+                        <p className="text-[11px] text-red-600 mt-1.5">{pImageError}</p>
+                      )}
+                    </div>
+                    <input
+                      ref={pImageInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={handleProductImageChange}
+                      className="hidden"
+                    />
+                  </div>
+                ) : (
+                  <div className="flex items-start gap-4">
+                    <div
+                      className="w-16 h-16 rounded-lg border border-slate-300 shadow-inner shrink-0"
+                      style={{
+                        backgroundColor: normalizeHexColor(pColorInput) || '#f1f5f9',
+                      }}
+                      title={normalizeHexColor(pColorInput) || 'Invalid hex color'}
+                    />
+                    <div className="flex-1 min-w-0 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="color"
+                          value={normalizeHexColor(pColorInput) || pColor}
+                          onChange={(e) => {
+                            setPColor(e.target.value);
+                            setPColorInput(e.target.value);
+                          }}
+                          aria-label="Pick item color"
+                          className="w-9 h-9 p-0.5 bg-white border border-slate-300 rounded-lg cursor-pointer shrink-0"
+                        />
+                        <input
+                          type="text"
+                          value={pColorInput}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            setPColorInput(raw);
+                            const normalized = normalizeHexColor(raw);
+                            if (normalized) setPColor(normalized);
+                          }}
+                          placeholder="#2563eb"
+                          maxLength={7}
+                          aria-label="Hex color code"
+                          className="w-28 px-2.5 py-1.5 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        />
+                        {pColorInput.trim() && (
+                          <button
+                            type="button"
+                            onClick={() => setPColorInput('')}
+                            className="px-2.5 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 rounded-md"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {QUICK_PRODUCT_COLORS.map((hex) => {
+                          const active = normalizeHexColor(pColorInput) === hex;
+                          return (
+                            <button
+                              key={hex}
+                              type="button"
+                              onClick={() => {
+                                setPColor(hex);
+                                setPColorInput(hex);
+                              }}
+                              title={hex}
+                              style={{ backgroundColor: hex }}
+                              className={`w-6 h-6 rounded-md border transition-transform ${
+                                active
+                                  ? 'border-slate-900 ring-2 ring-blue-500 scale-110'
+                                  : 'border-black/15 hover:scale-105'
+                              }`}
+                              aria-label={`Select color ${hex}`}
+                            />
+                          );
+                        })}
+                      </div>
+                      {pColorInput.trim() !== '' && !normalizeHexColor(pColorInput) && (
+                        <p className="text-[11px] text-amber-700">
+                          Enter a valid hex code like <span className="font-mono">#2563eb</span> or <span className="font-mono">#f00</span>.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

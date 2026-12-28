@@ -54,6 +54,8 @@ export interface Product {
   arrivalDate: string; // YYYY-MM-DD
   /** Optional compressed image data URL */
   image?: string;
+  /** Optional hex color swatch (e.g. #2563eb) when using color instead of image */
+  color?: string;
 }
 
 export interface RestockLog {

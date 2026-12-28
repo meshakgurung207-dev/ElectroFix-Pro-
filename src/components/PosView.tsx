@@ -732,13 +732,20 @@ export const PosView: React.FC<PosViewProps> = ({
                         }`}
                       >
                         <div className="flex items-start gap-3">
-                          <div className="w-12 h-12 rounded-lg border border-slate-200 bg-slate-50 overflow-hidden shrink-0 flex items-center justify-center">
+                          <div
+                            style={!p.image && p.color ? { backgroundColor: p.color } : undefined}
+                            className={`w-12 h-12 rounded-lg border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center ${
+                              !p.image && p.color ? '' : 'bg-slate-50'
+                            }`}
+                          >
                             {p.image ? (
                               <img
                                 src={p.image}
                                 alt={p.name}
                                 className="w-full h-full object-contain bg-white"
                               />
+                            ) : p.color ? (
+                              <span className="sr-only">{p.color}</span>
                             ) : (
                               <Package className="w-5 h-5 text-slate-400" />
                             )}
