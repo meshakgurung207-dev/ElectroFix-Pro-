@@ -27,6 +27,7 @@ import {
   getBSMonthGrid,
   todayBS,
 } from '../utils/bsCalendar';
+import { AmountInput } from './AmountInput';
 
 const STATUS_CYCLE: AttendanceStatus[] = ['present', 'absent', 'half', 'leave', 'off', 'unmarked'];
 
@@ -1085,22 +1086,20 @@ export const StaffView: React.FC<StaffViewProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">Monthly Base (Rs.)</label>
-                  <input
-                    type="number"
-                    min={0}
+                  <AmountInput
                     value={sBase}
-                    onChange={(e) => setSBase(Math.max(0, Number(e.target.value)))}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                    onValueChange={setSBase}
+                    placeholder="0"
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">Daily Wage (Rs./day)</label>
-                  <input
-                    type="number"
-                    min={0}
+                  <AmountInput
                     value={sDaily}
-                    onChange={(e) => setSDaily(Math.max(0, Number(e.target.value)))}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                    onValueChange={setSDaily}
+                    placeholder="0"
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
               </div>
@@ -1180,13 +1179,11 @@ export const StaffView: React.FC<StaffViewProps> = ({
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">Amount (Rs.)</label>
-                <input
-                  type="number"
-                  min={1}
-                  required
+                <AmountInput
                   value={payAmount}
-                  onChange={(e) => setPayAmount(Number(e.target.value))}
-                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                  onValueChange={setPayAmount}
+                  placeholder="0"
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
               <div>

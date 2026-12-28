@@ -1394,12 +1394,6 @@ export default function App() {
 
   // --- POS & Live Sales Handlers ---
   const handleCompleteSale = (sale: Sale) => {
-    if (
-      sale.items.some((i) => i.refId.startsWith('custom_')) &&
-      !requirePermission('view:owner', 'insert a direct price for a product not in inventory')
-    ) {
-      return;
-    }
     setData((prev) => {
       // Deduct stock for retail/part items sold directly
       const nextProducts = prev.products.map((p) => {

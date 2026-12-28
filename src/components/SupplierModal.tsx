@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { PaymentMethod, RestockLog, Supplier } from '../types';
 import { formatNPR, genId, getRestockDue, todayISO } from '../utils/storage';
+import { AmountInput } from './AmountInput';
 
 interface SupplierModalProps {
   open: boolean;
@@ -303,13 +304,10 @@ export const PaySupplierDueModal: React.FC<PaySupplierDueModalProps> = ({
             <label className="block text-xs font-medium text-slate-700 mb-1">
               Amount Paying Now (Rs.)
             </label>
-            <input
-              type="number"
-              min={1}
-              max={remaining}
-              required
+            <AmountInput
               value={amount}
-              onChange={(e) => setAmount(Math.max(0, Number(e.target.value)))}
+              onValueChange={setAmount}
+              placeholder="0"
               className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>

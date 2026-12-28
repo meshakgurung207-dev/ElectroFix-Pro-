@@ -9,6 +9,7 @@ import {
   SupplierPaymentMethod,
 } from '../types';
 import { formatNPR, genId, getRestockPaid, todayISO } from '../utils/storage';
+import { AmountInput } from './AmountInput';
 
 export interface RestockBatchItemInput {
   productId: string;
@@ -455,30 +456,23 @@ export const RestockLogModal: React.FC<RestockLogModalProps> = ({
                         <label className="block text-[11px] font-medium text-slate-600 mb-1">
                           Quantity Arrived
                         </label>
-                        <input
-                          type="number"
-                          min={1}
-                          required
-                          value={r.qty}
-                          onChange={(e) =>
-                            handleRowChange(r.id, 'qty', Math.max(1, Number(e.target.value)))
-                          }
-                          className="w-full px-3 py-1.5 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                        <AmountInput
+                          allowDecimal={false}
+                          value={Number(r.qty || 0)}
+                          onValueChange={(val) => handleRowChange(r.id, 'qty', val)}
+                          placeholder="1"
+                          className="w-full px-3 py-1.5 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                         />
                       </div>
                       <div>
                         <label className="block text-[11px] font-medium text-slate-600 mb-1">
                           Unit Cost (Rs.)
                         </label>
-                        <input
-                          type="number"
-                          min={0}
-                          required
-                          value={r.unitCost}
-                          onChange={(e) =>
-                            handleRowChange(r.id, 'unitCost', Math.max(0, Number(e.target.value)))
-                          }
-                          className="w-full px-3 py-1.5 text-sm font-mono bg-white border border-slate-300 rounded-lg"
+                        <AmountInput
+                          value={Number(r.unitCost || 0)}
+                          onValueChange={(val) => handleRowChange(r.id, 'unitCost', val)}
+                          placeholder="0"
+                          className="w-full px-3 py-1.5 text-sm font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                         />
                       </div>
                       <div className="text-right pb-1.5">
@@ -559,13 +553,11 @@ export const RestockLogModal: React.FC<RestockLogModalProps> = ({
                   <label className="block text-[11px] font-medium text-amber-900 mb-1">
                     Paid Now (Rs., optional)
                   </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={batchTotalCost}
+                  <AmountInput
                     value={paidNow}
-                    onChange={(e) => setPaidNow(Math.max(0, Number(e.target.value)))}
-                    className="w-full px-2.5 py-1.5 text-sm font-mono bg-white border border-amber-300 rounded-lg"
+                    onValueChange={setPaidNow}
+                    placeholder="0"
+                    className="w-full px-2.5 py-1.5 text-sm font-mono bg-white border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-600"
                   />
                 </div>
                 <div>

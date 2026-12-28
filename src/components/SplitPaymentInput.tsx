@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Banknote, X } from 'lucide-react';
 import { PaymentMethod } from '../types';
 import { formatNPR } from '../utils/storage';
+import { AmountInput } from './AmountInput';
 
 export const ALL_PAYMENT_METHODS: PaymentMethod[] = ['Cash', 'eSewa', 'Khalti', 'Bank/Card'];
 
@@ -290,13 +291,10 @@ export const SplitPaymentInput: React.FC<SplitPaymentInputProps> = ({
                     <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-400">
                       Rs.
                     </span>
-                    <input
-                      type="number"
-                      min={0}
-                      inputMode="numeric"
+                    <AmountInput
                       value={amounts[pm]}
-                      onChange={(e) =>
-                        onChangeAmounts({ ...amounts, [pm]: e.target.value })
+                      onStringChange={(raw) =>
+                        onChangeAmounts({ ...amounts, [pm]: raw })
                       }
                       placeholder={showCashTools && rem > 0 ? String(rem) : '0'}
                       className={`w-full pl-8 pr-7 py-1.5 text-sm font-mono bg-white border rounded-md focus:outline-none focus:ring-2 ${
@@ -412,18 +410,10 @@ export const SplitPaymentInput: React.FC<SplitPaymentInputProps> = ({
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-slate-400">
                 Rs.
               </span>
-              <input
-                type="number"
-                min={0}
-                inputMode="numeric"
-                max={
-                  !showCashTools && targetTotal !== undefined && targetTotal > 0
-                    ? targetTotal
-                    : undefined
-                }
+              <AmountInput
                 value={amounts[singleMethod]}
-                onChange={(e) =>
-                  onChangeAmounts({ ...amounts, [singleMethod]: e.target.value })
+                onStringChange={(raw) =>
+                  onChangeAmounts({ ...amounts, [singleMethod]: raw })
                 }
                 placeholder={
                   targetTotal !== undefined

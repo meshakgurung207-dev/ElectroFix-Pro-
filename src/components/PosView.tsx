@@ -42,6 +42,7 @@ import {
   sumSplits,
 } from './SplitPaymentInput';
 import { EditSaleModal } from './EditSaleModal';
+import { AmountInput } from './AmountInput';
 
 interface PosViewProps {
   data: AppData;
@@ -214,16 +215,16 @@ export const PosView: React.FC<PosViewProps> = ({
     });
   };
 
-  const updateCartItemPrice = (idx: number, rawPrice: string) => {
+  const updateCartItemPrice = (idx: number, nextPrice: number) => {
     if (!ownerUnlocked) return;
-    const nextPrice = Math.max(0, Number(rawPrice) || 0);
+    const clean = Math.max(0, Number.isFinite(nextPrice) ? nextPrice : 0);
     setCart((prev) =>
-      prev.map((it, i) => (i === idx ? { ...it, unitPrice: nextPrice } : it))
+      prev.map((it, i) => (i === idx ? { ...it, unitPrice: clean } : it))
     );
   };
 
   const cartSubtotal = cart.reduce((s, i) => s + i.qty * i.unitPrice, 0);
-  const directPrice = ownerUnlocked ? Math.max(0, Number(customAmount || 0)) : 0;
+  const directPrice = Math.max(0, Number(customAmount || 0));
   const subtotal = cartSubtotal + directPrice;
   const total = Math.max(0, subtotal - Number(discount || 0));
   const paymentResolution = useMemo(
@@ -246,12 +247,17 @@ export const PosView: React.FC<PosViewProps> = ({
   const calcShort = calcGiven !== null && calcGiven < calcBill ? calcBill - calcGiven : 0;
   const calcQuickOptions = useMemo(() => getQuickCashOptions(calcBill), [calcBill]);
 
+  const nextInvoiceNo = useMemo(() => {
+    const nextInv =
+      data.sales.reduce((max, s) => {
+        const m = parseInt(s.invoiceNo.replace(/\D/g, ''), 10);
+        return Number.isFinite(m) && m > max ? m : max;
+      }, 2080) + 1;
+    return `INV-${nextInv}`;
+  }, [data.sales]);
+
   const handleCheckout = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!ownerUnlocked && cart.some((i) => i.refId.startsWith('custom_'))) {
-      setCheckoutError('Admin (Owner) login is required to bill products not added in inventory.');
-      return;
-    }
     if (overpaidAmount > 0) {
       setCheckoutError(`Split payments exceed grand total by ${formatNPR(overpaidAmount)}.`);
       return;
@@ -260,12 +266,6 @@ export const PosView: React.FC<PosViewProps> = ({
       setCheckoutError('Please enter the customer name for Udhar / Credit Due tracking.');
       return;
     }
-
-    const nextInv =
-      data.sales.reduce((max, s) => {
-        const m = parseInt(s.invoiceNo.replace(/\D/g, ''), 10);
-        return Number.isFinite(m) && m > max ? m : max;
-      }, 2080) + 1;
 
     const today = todayISO();
     const payments = checkoutSplits.map((sp) => ({
@@ -279,7 +279,7 @@ export const PosView: React.FC<PosViewProps> = ({
 
     const sale: Sale = {
       id: genId('sale'),
-      invoiceNo: `INV-${nextInv}`,
+      invoiceNo: nextInvoiceNo,
       date: today,
       createdAt: new Date().toISOString(),
       customerName: customerName.trim() || 'Walk-in Customer',
@@ -338,8 +338,8 @@ export const PosView: React.FC<PosViewProps> = ({
     }));
     const primaryMethod: PaymentMethod = payments[0]?.method ?? selectedMethods[0] ?? 'Cash';
     onPrintReceipt({
-      title: 'SALES RECEIPT (PREVIEW)',
-      refNo: 'DRAFT',
+      title: 'SALES INVOICE',
+      refNo: nextInvoiceNo,
       date: today,
       customerName: customerName.trim() || 'Walk-in Customer',
       customerPhone: customerPhone.trim(),
@@ -706,28 +706,10 @@ export const PosView: React.FC<PosViewProps> = ({
             {/* Retail & Parts Grid */}
             {catalogFilter !== 'repairs' && (
               filteredCatalogProducts.length === 0 ? (
-                <div className="p-8 text-center text-sm text-slate-500 bg-white border border-slate-200 rounded-xl space-y-3">
-                  <div>
-                    {catalogSearch.trim()
-                      ? `No inventory product matched "${catalogSearch.trim()}".`
-                      : 'No products found in this category.'}
-                  </div>
-                  {ownerUnlocked ? (
-                    <button
-                      type="button"
-                      onClick={() => focusQuickPriceInput(catalogSearch.trim() || undefined)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg transition-colors"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      {catalogSearch.trim()
-                        ? `Insert Price for "${catalogSearch.trim()}"`
-                        : 'Insert Direct Price Without Product'}
-                    </button>
-                  ) : (
-                    <p className="text-xs text-slate-400">
-                      Only Admin (Owner) can insert a price for items not added in inventory.
-                    </p>
-                  )}
+                <div className="p-8 text-center text-sm text-slate-500 bg-white border border-slate-200 rounded-xl">
+                  {catalogSearch.trim()
+                    ? `No inventory product matched "${catalogSearch.trim()}".`
+                    : 'No products found in this category.'}
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -916,9 +898,7 @@ export const PosView: React.FC<PosViewProps> = ({
               <div className="border-y border-slate-200 py-3 min-h-[104px] max-h-[260px] overflow-y-auto space-y-2.5">
                 {cart.length === 0 ? (
                   <div className="h-[80px] flex items-center justify-center text-center text-xs text-slate-400 px-3">
-                    {ownerUnlocked
-                      ? 'Select items from the catalog, or enter a direct amount below'
-                      : 'Select items from the catalog to add to this bill'}
+                    Select items from the catalog, or enter an amount below
                   </div>
                 ) : (
                   <>
@@ -936,14 +916,12 @@ export const PosView: React.FC<PosViewProps> = ({
                           {ownerUnlocked ? (
                             <div className="flex items-center gap-1 mt-0.5">
                               <span className="text-[11px] font-mono text-slate-400">Rs.</span>
-                              <input
-                                type="number"
-                                min={0}
-                                inputMode="numeric"
-                                value={item.unitPrice || ''}
-                                onChange={(e) => updateCartItemPrice(idx, e.target.value)}
+                              <AmountInput
+                                value={item.unitPrice}
+                                onValueChange={(val) => updateCartItemPrice(idx, val)}
+                                placeholder="0"
                                 aria-label={`Price for ${item.name}`}
-                                className="w-20 px-1.5 py-0.5 text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-600 focus:bg-white"
+                                className="w-24 px-1.5 py-0.5 text-xs font-mono text-slate-700 bg-slate-50 border border-slate-200 rounded focus:outline-none focus:ring-1 focus:ring-blue-600 focus:bg-white"
                               />
                               <span className="text-[11px] text-slate-400">each</span>
                             </div>
@@ -983,8 +961,25 @@ export const PosView: React.FC<PosViewProps> = ({
                 )}
               </div>
 
-              {/* Description / Note & Direct Amount */}
+              {/* Customer Bill Amount & Description / Note */}
               <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    {cart.length > 0 ? 'Additional Amount (Rs., Optional)' : 'Amount (Rs.)'}
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-slate-400">
+                      Rs.
+                    </span>
+                    <AmountInput
+                      ref={directAmountInputRef}
+                      value={customAmount}
+                      onValueChange={setCustomAmount}
+                      placeholder="Enter amount (e.g. 670)"
+                      className="w-full pl-9 pr-3 py-2 text-sm font-mono font-semibold border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                  </div>
+                </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">
                     Description / Note (Optional)
@@ -997,35 +992,16 @@ export const PosView: React.FC<PosViewProps> = ({
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg resize-none focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
-                {ownerUnlocked && (
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">
-                      {cart.length > 0 ? 'Extra Direct Price (Rs., Optional · Admin Only)' : 'Direct Amount (Rs., Admin Only)'}
-                    </label>
-                    <input
-                      ref={directAmountInputRef}
-                      type="number"
-                      min={0}
-                      inputMode="numeric"
-                      value={customAmount || ''}
-                      onChange={(e) => setCustomAmount(Math.max(0, Number(e.target.value)))}
-                      placeholder="0"
-                      className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    />
-                  </div>
-                )}
               </div>
 
               {/* Discount */}
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Discount (Rs.)</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={subtotal}
+                <AmountInput
                   value={discount}
-                  onChange={(e) => setDiscount(Math.max(0, Number(e.target.value)))}
-                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                  onValueChange={setDiscount}
+                  placeholder="0"
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
 
@@ -1153,16 +1129,14 @@ export const PosView: React.FC<PosViewProps> = ({
                 <Calculator className="w-3.5 h-3.5" />
                 Change Calculator
               </button>
-              {ownerUnlocked && (
-                <button
-                  type="button"
-                  onClick={() => focusQuickPriceInput()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100 transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Direct Price Sale
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => focusQuickPriceInput()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100 transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Direct Price Sale
+              </button>
             </div>
 
             <div className="relative w-full sm:w-72">
@@ -1214,12 +1188,9 @@ export const PosView: React.FC<PosViewProps> = ({
                   <label className="block text-xs font-medium text-emerald-900 mb-1">
                     Bill Total (Rs.)
                   </label>
-                  <input
-                    type="number"
-                    min={0}
-                    inputMode="numeric"
+                  <AmountInput
                     value={calcBillInput}
-                    onChange={(e) => setCalcBillInput(e.target.value)}
+                    onStringChange={setCalcBillInput}
                     placeholder="e.g. 670"
                     className="w-full px-3 py-2 text-sm font-mono font-semibold bg-white border border-emerald-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />
@@ -1228,12 +1199,9 @@ export const PosView: React.FC<PosViewProps> = ({
                   <label className="block text-xs font-medium text-emerald-900 mb-1">
                     Cash Given (Rs.)
                   </label>
-                  <input
-                    type="number"
-                    min={0}
-                    inputMode="numeric"
+                  <AmountInput
                     value={calcGivenInput}
-                    onChange={(e) => setCalcGivenInput(e.target.value)}
+                    onStringChange={setCalcGivenInput}
                     placeholder="e.g. 1000"
                     className="w-full px-3 py-2 text-sm font-mono font-semibold bg-white border border-emerald-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   />

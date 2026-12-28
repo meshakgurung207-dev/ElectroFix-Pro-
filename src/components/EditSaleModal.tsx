@@ -9,6 +9,7 @@ import {
   getActiveSplits,
   sumSplits,
 } from './SplitPaymentInput';
+import { AmountInput } from './AmountInput';
 
 interface EditSaleModalProps {
   sale: Sale | null;
@@ -331,16 +332,11 @@ export const EditSaleModal: React.FC<EditSaleModalProps> = ({
                         >
                           <Minus className="w-3 h-3" />
                         </button>
-                        <input
-                          type="number"
-                          min={1}
+                        <AmountInput
+                          allowDecimal={false}
                           value={item.qty}
-                          onChange={(e) =>
-                            handleUpdateItemQty(
-                              idx,
-                              Math.max(1, Number(e.target.value))
-                            )
-                          }
+                          onValueChange={(val) => handleUpdateItemQty(idx, val)}
+                          placeholder="1"
                           className="w-12 text-center font-mono text-xs py-1 border border-slate-200 rounded"
                         />
                         <button
@@ -359,13 +355,10 @@ export const EditSaleModal: React.FC<EditSaleModalProps> = ({
 
                     <div className="flex items-center gap-1.5">
                       <span className="text-[11px] text-slate-400">Rs.</span>
-                      <input
-                        type="number"
-                        min={0}
+                      <AmountInput
                         value={item.unitPrice}
-                        onChange={(e) =>
-                          handleUpdateItemPrice(idx, Number(e.target.value))
-                        }
+                        onValueChange={(val) => handleUpdateItemPrice(idx, val)}
+                        placeholder="0"
                         className="w-24 text-right font-mono text-xs px-2 py-1 border border-slate-300 rounded"
                       />
                     </div>
@@ -395,13 +388,11 @@ export const EditSaleModal: React.FC<EditSaleModalProps> = ({
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Amount (Rs.)
                 </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={customAmount || ''}
-                  onChange={(e) => setCustomAmount(Math.max(0, Number(e.target.value)))}
+                <AmountInput
+                  value={customAmount}
+                  onValueChange={setCustomAmount}
                   placeholder="0"
-                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                  className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
             )}
@@ -409,13 +400,11 @@ export const EditSaleModal: React.FC<EditSaleModalProps> = ({
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Discount (Rs.)
               </label>
-              <input
-                type="number"
-                min={0}
-                max={subtotal}
+              <AmountInput
                 value={discount}
-                onChange={(e) => setDiscount(Math.max(0, Number(e.target.value)))}
-                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                onValueChange={setDiscount}
+                placeholder="0"
+                className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
           </div>

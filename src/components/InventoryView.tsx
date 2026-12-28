@@ -52,6 +52,7 @@ import {
 import { resizeImageToDataUrl } from '../utils/image';
 import { PriceLabelModal } from './PriceLabelModal';
 import { SubcategoryHoverDropdown } from './SubcategoryHoverDropdown';
+import { AmountInput } from './AmountInput';
 
 interface InventoryViewProps {
   data: AppData;
@@ -1150,43 +1151,41 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                     <label className="block text-xs font-medium text-slate-700 mb-1">
                       Cost Price (CP Rs.)
                     </label>
-                    <input
-                      type="number"
-                      min={0}
+                    <AmountInput
                       value={pCost}
-                      onChange={(e) => setPCost(Math.max(0, Number(e.target.value)))}
-                      className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                      onValueChange={setPCost}
+                      placeholder="0"
+                      className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                     />
                   </div>
                 )}
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">Selling Price (SP Rs.)</label>
-                  <input
-                    type="number"
-                    min={0}
+                  <AmountInput
                     value={pSell}
-                    onChange={(e) => setPSell(Math.max(0, Number(e.target.value)))}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                    onValueChange={setPSell}
+                    placeholder="0"
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">Stock Quantity</label>
-                  <input
-                    type="number"
-                    min={0}
+                  <AmountInput
+                    allowDecimal={false}
                     value={pStock}
-                    onChange={(e) => setPStock(Math.max(0, Number(e.target.value)))}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                    onValueChange={setPStock}
+                    placeholder="0"
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">Low Stock Alert At</label>
-                  <input
-                    type="number"
-                    min={0}
+                  <AmountInput
+                    allowDecimal={false}
                     value={pLow}
-                    onChange={(e) => setPLow(Math.max(0, Number(e.target.value)))}
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg"
+                    onValueChange={setPLow}
+                    placeholder="0"
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
                 {ownerUnlocked && (

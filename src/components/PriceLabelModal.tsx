@@ -5,6 +5,7 @@ import { Product } from '../types';
 import { encodeCode128B } from '../utils/barcode';
 import { downloadPriceLabelPdf } from '../utils/labelPdf';
 import { formatNPR, formatShortDate } from '../utils/storage';
+import { AmountInput } from './AmountInput';
 
 interface PriceLabelModalProps {
   product: Product | null;
@@ -211,15 +212,11 @@ export const PriceLabelModal: React.FC<PriceLabelModalProps> = ({
                     >
                       <Minus className="w-3.5 h-3.5" />
                     </button>
-                    <input
-                      type="number"
-                      min={1}
-                      max={200}
+                    <AmountInput
+                      allowDecimal={false}
                       value={copies}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        setCopies(Number.isFinite(val) ? Math.max(1, Math.min(200, val)) : 1);
-                      }}
+                      onValueChange={(val) => setCopies(Math.min(200, val))}
+                      placeholder="1"
                       className="w-14 text-center text-sm font-semibold text-slate-900 py-1.5 focus:outline-none tabular-nums"
                     />
                     <button

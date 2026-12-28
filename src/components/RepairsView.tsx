@@ -17,6 +17,7 @@ import {
   RepairTicket,
 } from '../types';
 import { formatNPR, formatShortDate, genId, todayISO } from '../utils/storage';
+import { AmountInput } from './AmountInput';
 
 const ALL_STATUSES: RepairStatus[] = [
   'Pending',
@@ -632,12 +633,11 @@ export const RepairsView: React.FC<RepairsViewProps> = ({
                     </select>
                   </div>
                   <div className="w-20">
-                    <input
-                      type="number"
-                      min={1}
-                      max={Math.max(1, maxSelectableQty)}
+                    <AmountInput
+                      allowDecimal={false}
                       value={partQty}
-                      onChange={(e) => setPartQty(Math.max(1, Number(e.target.value)))}
+                      onValueChange={setPartQty}
+                      placeholder="1"
                       className="w-full px-2.5 py-2 text-sm font-mono border border-slate-300 rounded-lg text-center"
                     />
                   </div>
@@ -687,21 +687,19 @@ export const RepairsView: React.FC<RepairsViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-slate-200 pt-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">Labor Charge (Rs.)</label>
-                  <input
-                    type="number"
-                    min={0}
+                  <AmountInput
                     value={laborCharge}
-                    onChange={(e) => setLaborCharge(Math.max(0, Number(e.target.value)))}
+                    onValueChange={setLaborCharge}
+                    placeholder="0"
                     className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">Advance Deposit (Rs.)</label>
-                  <input
-                    type="number"
-                    min={0}
+                  <AmountInput
                     value={deposit}
-                    onChange={(e) => setDeposit(Math.max(0, Number(e.target.value)))}
+                    onValueChange={setDeposit}
+                    placeholder="0"
                     className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
                   />
                 </div>
