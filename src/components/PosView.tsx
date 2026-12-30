@@ -549,9 +549,11 @@ export const PosView: React.FC<PosViewProps> = ({
       </div>
 
       {subTab === 'checkout' ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left: Product & Repair Pickup Catalog */}
-          <div className="lg:col-span-7 space-y-4">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start lg:h-[calc(100vh-15.5rem)] lg:min-h-[460px]">
+          {/* Left: Product & Repair Pickup Catalog (scrolls independently) */}
+          <div className="lg:col-span-7 flex flex-col lg:h-full lg:min-h-0">
+            {/* Pinned Search & Category Filters */}
+            <div className="shrink-0 space-y-3 pb-3">
             <div className="flex flex-wrap items-center gap-3">
               <div className="relative flex-1 min-w-[200px]">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -662,7 +664,10 @@ export const PosView: React.FC<PosViewProps> = ({
                 ))}
               </div>
             )}
+            </div>
 
+            {/* Independently Scrollable Catalog Grid */}
+            <div className="lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:min-h-0 lg:pr-1.5 space-y-4 pb-2">
             {/* Ready Repair Pickups */}
             {catalogFilter !== 'retail' && readyRepairs.length > 0 && (
               <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -791,14 +796,15 @@ export const PosView: React.FC<PosViewProps> = ({
                 </div>
               )
             )}
+            </div>
           </div>
 
-          {/* Right: Cart & Payment Terminal */}
+          {/* Right: Cart & Payment Terminal (scrolls independently) */}
           <form
             onSubmit={handleCheckout}
-            className="lg:col-span-5 bg-white border border-slate-200 rounded-xl overflow-hidden lg:sticky lg:top-6"
+            className="lg:col-span-5 flex flex-col bg-white border border-slate-200 rounded-xl overflow-hidden lg:h-full lg:min-h-0"
           >
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div className="shrink-0 px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-white">
               <h2 className="text-sm font-semibold text-slate-900">Current Bill</h2>
               {cart.length > 0 && (
                 <button
@@ -814,7 +820,7 @@ export const PosView: React.FC<PosViewProps> = ({
               )}
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:min-h-0 p-5 space-y-4">
               {/* Optional Print Receipt banner after sale completion */}
               {lastCompletedSale && (
                 <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-lg space-y-2.5">
@@ -1072,6 +1078,9 @@ export const PosView: React.FC<PosViewProps> = ({
                 )}
               </div>
 
+            </div>
+
+            <div className="shrink-0 border-t border-slate-200 bg-white px-5 py-3 space-y-2">
               {checkoutError && (
                 <p className="text-xs text-red-600 font-medium">{checkoutError}</p>
               )}

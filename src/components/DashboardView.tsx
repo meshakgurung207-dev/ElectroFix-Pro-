@@ -9,13 +9,14 @@ import {
   ShoppingCart,
   Wrench,
 } from 'lucide-react';
-import { AppData, RepairTicket, SaleItem, ViewId } from '../types';
+import { AppData, RepairTicket, SaleItem, ShopSettings, ViewId } from '../types';
 import {
   formatNPR,
   formatShortDate,
   getRestockDue,
   todayISO,
 } from '../utils/storage';
+import { WeeklyRevenueChart } from './WeeklyRevenueChart';
 
 interface DashboardViewProps {
   data: AppData;
@@ -24,6 +25,7 @@ interface DashboardViewProps {
   onAddToCart: (productId: string) => void;
   onNavigate: (view: ViewId) => void;
   onOpenRepair: (repair: RepairTicket) => void;
+  onUpdateSettings: (patch: Partial<ShopSettings>, auditNote?: string) => void;
 }
 
 const STATUS_STYLE: Record<string, string> = {
@@ -41,6 +43,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onAddToCart,
   onNavigate,
   onOpenRepair,
+  onUpdateSettings,
 }) => {
   const [inventoryQuery, setInventoryQuery] = useState('');
   const today = todayISO();
@@ -287,6 +290,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </button>
         )}
       </div>
+
+      {/* Weekly Sales & Repair Revenue Chart (Recharts, visibility controlled by Admin) */}
+      <WeeklyRevenueChart
+        data={data}
+        ownerUnlocked={ownerUnlocked}
+        onUpdateSettings={onUpdateSettings}
+      />
 
       {/* 2-Column Split: Recent Repair Tickets & Low Stock Items */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">

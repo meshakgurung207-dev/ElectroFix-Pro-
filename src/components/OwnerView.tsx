@@ -4,18 +4,24 @@ import {
   Camera,
   CloudUpload,
   Download,
+  Eye,
+  EyeOff,
   FolderCog,
   ImagePlus,
   KeyRound,
+  Lock,
   Pencil,
   Plus,
+  RotateCcw,
   ShieldCheck,
+  SlidersHorizontal,
   Trash2,
   Truck,
   Users,
 } from 'lucide-react';
 import {
   AppData,
+  MenuVisibilityMode,
   PaymentMethod,
   Product,
   RestockLog,
@@ -24,6 +30,14 @@ import {
   SupplierPaymentMethod,
   ViewId,
 } from '../types';
+import {
+  DEFAULT_MENU_VISIBILITY,
+  STANDARD_MENU_META,
+  StandardMenuId,
+  VISIBILITY_OPTIONS,
+  getDashboardChartVisibility,
+  getMenuVisibility,
+} from '../utils/menuVisibility';
 import {
   daysAgoISO,
   downloadCSV,
@@ -85,11 +99,12 @@ interface OwnerViewProps {
   ) => Promise<{ ok: boolean; error?: string }>;
   onOpenCategories?: () => void;
   onOpenCustomMenus?: () => void;
+  onToggleCustomMenuVisibility?: (menuId: string, visibleTo: 'all' | 'owner_only') => void;
   onRecordExport?: (detail: string) => void;
   onToast: (message: string, kind?: 'success' | 'error') => void;
 }
 
-type OwnerTab = 'overview' | 'suppliers' | 'security';
+type OwnerTab = 'overview' | 'suppliers' | 'menus' | 'security';
 
 function resizeImageToDataUrl(
   file: File,
@@ -155,6 +170,7 @@ export const OwnerView: React.FC<OwnerViewProps> = ({
   onSaveRoleCredentials,
   onOpenCategories,
   onOpenCustomMenus,
+  onToggleCustomMenuVisibility,
   onRecordExport,
   onToast,
 }) => {
@@ -719,6 +735,7 @@ export const OwnerView: React.FC<OwnerViewProps> = ({
             'suppliers',
             `Suppliers & Arrivals${financials.supplierDue > 0 ? ` (Due)` : ''}`,
           ],
+          ['menus', 'Menu & Visibility'],
           ['security', 'Profile & Security'],
         ] as const).map(([key, label]) => (
           <button
@@ -1358,7 +1375,234 @@ export const OwnerView: React.FC<OwnerViewProps> = ({
         </div>
       )}
 
-      {/* Tab 3: Profile & Security */}
+      {/* Tab 3: Menu & Visibility */}
+      {activeTab === 'menus' && (() => {
+        const chartVisibility = getDashboardChartVisibility(data.settings);
+        const setMenuMode = (menuId: StandardMenuId, mode: MenuVisibilityMode, label: string) => {
+          const modeLabel = VISIBILITY_OPTIONS.find((o) => o.value === mode)?.label ?? mode;
+          const nextMap: Partial<Record<StandardMenuId, MenuVisibilityMode>> = {
+            ...(data.settings.menuVisibility || {}),
+            [menuId]: mode,
+          };
+          onUpdateSettings(
+            { menuVisibility: nextMap },
+            `Menu "${label}" visibility set to ${modeLabel}`
+          );
+          onToast(`${label} set to ${modeLabel}.`);
+        };
+        const resetDefaults = () => {
+          onUpdateSettings(
+            {
+              menuVisibility: { ...DEFAULT_MENU_VISIBILITY },
+              dashboardWeeklyChartVisibility: 'all',
+            },
+            'Reset all menu & dashboard chart visibility to defaults'
+          );
+          onToast('Menu and chart visibility reset to defaults.');
+        };
+
+        return (
+          <div className="space-y-6">
+            {/* Standard Navigation Menus */}
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-slate-200">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <SlidersHorizontal className="w-4 h-4 text-blue-700" />
+                    <h2 className="text-sm font-semibold text-slate-900">
+                      Navigation Menu Visibility
+                    </h2>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Choose who can see each menu in the top navigation bar and mobile drawer. The Admin Panel button always stays accessible to Admin.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={resetDefaults}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Reset Defaults
+                </button>
+              </div>
+
+              <div className="divide-y divide-slate-100">
+                {STANDARD_MENU_META.map((menu) => {
+                  const currentMode = getMenuVisibility(data.settings, menu.id);
+                  return (
+                    <div
+                      key={menu.id}
+                      className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/60 transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-slate-900">
+                          {menu.label}
+                        </div>
+                        <div className="text-xs text-slate-500 mt-0.5">
+                          {menu.description}
+                        </div>
+                      </div>
+                      <div className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-lg shrink-0 self-start sm:self-center">
+                        {VISIBILITY_OPTIONS.map((opt) => {
+                          const active = currentMode === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => setMenuMode(menu.id, opt.value, menu.label)}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                                active
+                                  ? opt.value === 'all'
+                                    ? 'bg-emerald-600 text-white shadow-xs font-semibold'
+                                    : opt.value === 'owner_only'
+                                    ? 'bg-amber-600 text-white shadow-xs font-semibold'
+                                    : 'bg-slate-800 text-white shadow-xs font-semibold'
+                                  : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              {opt.value === 'all' && <Eye className="w-3 h-3" />}
+                              {opt.value === 'owner_only' && <Lock className="w-3 h-3" />}
+                              {opt.value === 'hidden' && <EyeOff className="w-3 h-3" />}
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Live Dashboard Graph Visibility */}
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-slate-900">
+                    Weekly Sales &amp; Repair Revenue Chart (Live Dashboard)
+                  </div>
+                  <div className="text-xs text-slate-500 mt-0.5">
+                    Control whether the current-week Recharts sales and repair revenue trend graph is visible to all users, admin only, or hidden.
+                  </div>
+                </div>
+                <div className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-lg shrink-0 self-start sm:self-center">
+                  {VISIBILITY_OPTIONS.map((opt) => {
+                    const active = chartVisibility === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          onUpdateSettings(
+                            { dashboardWeeklyChartVisibility: opt.value },
+                            `Dashboard Weekly Revenue Chart visibility set to ${opt.label}`
+                          );
+                          onToast(`Weekly revenue chart set to ${opt.label}.`);
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                          active
+                            ? opt.value === 'all'
+                              ? 'bg-emerald-600 text-white shadow-xs font-semibold'
+                              : opt.value === 'owner_only'
+                              ? 'bg-amber-600 text-white shadow-xs font-semibold'
+                              : 'bg-slate-800 text-white shadow-xs font-semibold'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {opt.value === 'all' && <Eye className="w-3 h-3" />}
+                        {opt.value === 'owner_only' && <Lock className="w-3 h-3" />}
+                        {opt.value === 'hidden' && <EyeOff className="w-3 h-3" />}
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Custom Menus Quick Visibility */}
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    Custom Menu Visibility
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Quickly toggle visibility for any custom pages, shortcuts, or external links.
+                  </p>
+                </div>
+                {onOpenCustomMenus && (
+                  <button
+                    type="button"
+                    onClick={onOpenCustomMenus}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 rounded-lg whitespace-nowrap transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add / Manage Menus
+                  </button>
+                )}
+              </div>
+              {(data.customMenus || []).length === 0 ? (
+                <div className="px-5 py-6 text-center text-xs text-slate-500">
+                  No custom menus created yet.
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100">
+                  {(data.customMenus || []).map((m) => (
+                    <div
+                      key={m.id}
+                      className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-medium text-slate-900 truncate">
+                          {m.label}
+                        </div>
+                        <div className="text-xs text-slate-500 capitalize">
+                          {m.type === 'custom_page' ? 'Custom Page' : m.type === 'external_link' ? 'Web Link' : 'Shortcut'}
+                        </div>
+                      </div>
+                      <div className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-lg shrink-0 self-start sm:self-center">
+                        {(['all', 'owner_only'] as const).map((mode) => {
+                          const active = m.visibleTo === mode;
+                          return (
+                            <button
+                              key={mode}
+                              type="button"
+                              onClick={() => onToggleCustomMenuVisibility?.(m.id, mode)}
+                              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                                active
+                                  ? mode === 'all'
+                                    ? 'bg-emerald-600 text-white shadow-xs font-semibold'
+                                    : 'bg-amber-600 text-white shadow-xs font-semibold'
+                                  : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              {mode === 'all' ? (
+                                <>
+                                  <Eye className="w-3 h-3" />
+                                  All Users
+                                </>
+                              ) : (
+                                <>
+                                  <Lock className="w-3 h-3" />
+                                  Admin Only
+                                </>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Tab 4: Profile & Security */}
       {activeTab === 'security' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-7 space-y-6">

@@ -17,6 +17,7 @@ import {
   ShoppingCart,
   Tag,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import {
@@ -56,6 +57,8 @@ import { PriceLabelModal } from './PriceLabelModal';
 import { SubcategoryHoverDropdown } from './SubcategoryHoverDropdown';
 import { AmountInput } from './AmountInput';
 import { BulkAddProductsModal } from './BulkAddProductsModal';
+import { InventoryExportModal } from './InventoryExportModal';
+import { ImportInventoryCsvModal } from './ImportInventoryCsvModal';
 
 const QUICK_PRODUCT_COLORS = [
   '#0f172a',
@@ -92,6 +95,11 @@ interface InventoryViewProps {
   onOpenCart: () => void;
   onSaveProduct: (product: Product, isNew: boolean) => void;
   onSaveProductsBulk: (products: Product[]) => void;
+  onImportProducts: (
+    newProducts: Product[],
+    updatedProducts: Product[],
+    newCategories: Category[]
+  ) => void;
   onDeleteProduct: (productId: string) => void;
   onAddCategory: (cat: Category) => void;
   onRenameCategory: (catId: string, name: string, type: ItemType, parentId?: string) => void;
@@ -134,6 +142,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   onOpenCart,
   onSaveProduct,
   onSaveProductsBulk,
+  onImportProducts,
   onDeleteProduct,
   onAddCategory,
   onRenameCategory,
@@ -157,6 +166,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   // Product modal
   const [productModalOpen, setProductModalOpen] = useState(false);
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [importModalOpen, setImportModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [pSku, setPSku] = useState('');
   const [pName, setPName] = useState('');
@@ -445,31 +456,6 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     return { units, costValue, retailValue, lowCount };
   }, [data.products]);
 
-  const handleExportCSV = () => {
-    const headers = ownerUnlocked
-      ? ['SKU', 'Product Name', 'Category', 'Subcategory', 'Type', 'Stock', 'Low Threshold', 'Cost Price (NPR)', 'Sell Price (NPR)', 'Stock Cost Value', 'Supplier', 'Date Arrived']
-      : ['SKU', 'Product Name', 'Category', 'Subcategory', 'Type', 'Stock', 'Low Threshold', 'Sell Price (NPR)', 'Date Arrived'];
-
-    const rows = filteredProducts.map((p) => {
-      const { rootName, subPath } = getProductCategoryDisplay(p, categoryMap);
-      return ownerUnlocked
-        ? [p.sku, p.name, rootName, subPath, p.type, p.stock, p.lowStockThreshold, p.costPrice, p.sellPrice, p.stock * p.costPrice, p.supplier, p.arrivalDate]
-        : [p.sku, p.name, rootName, subPath, p.type, p.stock, p.lowStockThreshold, p.sellPrice, p.arrivalDate];
-    });
-    downloadCSV(`electrofix_inventory_${todayISO()}.csv`, headers, rows);
-    onRecordExport(`Inventory CSV exported (${filteredProducts.length} items)`);
-  };
-
-  const handleExportSkuItemsCSV = () => {
-    const headers = ['SKU Code', 'Product Name', 'Category', 'Subcategory', 'Stock', 'Sell Price (NPR)'];
-    const rows = filteredProducts.map((p) => {
-      const { rootName, subPath } = getProductCategoryDisplay(p, categoryMap);
-      return [p.sku, p.name, rootName, subPath, p.stock, p.sellPrice];
-    });
-    downloadCSV(`electrofix_sku_items_${todayISO()}.csv`, headers, rows);
-    onRecordExport(`SKU & Items CSV exported (${filteredProducts.length} items)`);
-  };
-
   const expandWithAncestors = (catId: string) => {
     const path = getCategoryPath(catId, categoryMap);
     setExpandedCatIds((prev) => {
@@ -567,20 +553,19 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           )}
           <button
             type="button"
-            onClick={handleExportCSV}
+            onClick={() => setImportModalOpen(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
           >
-            <Download className="w-3.5 h-3.5" />
-            Export CSV
+            <Upload className="w-3.5 h-3.5" />
+            Import CSV
           </button>
           <button
             type="button"
-            onClick={handleExportSkuItemsCSV}
+            onClick={() => setExportModalOpen(true)}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
-            title="Export SKU code and linked items only"
           >
             <Download className="w-3.5 h-3.5" />
-            Export SKU & Items CSV
+            Export PDF / CSV
           </button>
           {ownerUnlocked && (
             <button
@@ -1857,6 +1842,33 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
           </div>
         </div>
       )}
+
+      <InventoryExportModal
+        open={exportModalOpen}
+        data={data}
+        ownerUnlocked={ownerUnlocked}
+        mainCategories={mainCategories}
+        categoryMap={categoryMap}
+        childrenMap={subCategoriesByParent}
+        initialTypeFilter={
+          typeFilter === 'Retail Product' || typeFilter === 'Repair Part'
+            ? typeFilter
+            : 'All'
+        }
+        initialCategoryFilter={categoryFilter}
+        initialSubCategoryFilter={subCategoryFilter}
+        onClose={() => setExportModalOpen(false)}
+        onRecordExport={onRecordExport}
+      />
+
+      <ImportInventoryCsvModal
+        open={importModalOpen}
+        data={data}
+        ownerUnlocked={ownerUnlocked}
+        mainCategories={mainCategories}
+        onClose={() => setImportModalOpen(false)}
+        onImport={onImportProducts}
+      />
 
       <BulkAddProductsModal
         open={bulkModalOpen}

@@ -88,6 +88,11 @@ import {
   getDescendantIds,
   getRootCategoryId,
 } from './utils/categories';
+import {
+  StandardMenuId,
+  getMenuVisibility,
+  isVisibleForRole,
+} from './utils/menuVisibility';
 
 interface NavItem {
   id: ViewId;
@@ -144,12 +149,6 @@ export default function App() {
   useEffect(() => {
     saveAppData(data);
   }, [data]);
-
-  useEffect(() => {
-    if (!ownerUnlocked && (activeView === 'staff' || activeView === 'cashbook' || activeView === 'backup')) {
-      setActiveView('dashboard');
-    }
-  }, [ownerUnlocked, activeView]);
 
   const showToast = (message: string, kind: 'success' | 'error' = 'success') => {
     setToast({ message, kind });
@@ -488,6 +487,27 @@ export default function App() {
     showToast('Custom menu removed.');
   };
 
+  const handleToggleCustomMenuVisibility = (menuId: string, visibleTo: 'all' | 'owner_only') => {
+    if (!requirePermission('manage:settings', 'update custom menu visibility')) return;
+    let menuLabel = '';
+    setData((prev) => {
+      const target = prev.customMenus?.find((m) => m.id === menuId);
+      menuLabel = target?.label || menuId;
+      return {
+        ...prev,
+        customMenus: (prev.customMenus || []).map((m) =>
+          m.id === menuId ? { ...m, visibleTo, updatedAt: nowTimestamp() } : m
+        ),
+        auditLogs: pushAudit(
+          prev,
+          'Custom Menu Visibility Updated',
+          `${menuLabel} → ${visibleTo === 'all' ? 'All Users' : 'Admin Only'}`
+        ),
+      };
+    });
+    showToast(`"${menuLabel}" set to ${visibleTo === 'all' ? 'All Users' : 'Admin Only'}.`);
+  };
+
   // --- JSON Backup & Restore (Owner Only) ---
   const handleExportJSON = () => {
     if (!requirePermission('export:full_backup', 'export a full JSON backup')) return;
@@ -668,6 +688,39 @@ export default function App() {
     showToast(
       `${products.length} ${products.length === 1 ? 'product' : 'products'} added to inventory.`
     );
+  };
+
+  const handleImportProducts = (
+    newProducts: Product[],
+    updatedProducts: Product[],
+    newCategories: Category[]
+  ) => {
+    if (newProducts.length === 0 && updatedProducts.length === 0) return;
+    setData((prev) => {
+      const updatedMap = new Map(updatedProducts.map((p) => [p.id, p]));
+      const mergedExisting = prev.products.map((p) => updatedMap.get(p.id) ?? p);
+      const allowCats = ownerUnlocked && newCategories.length > 0;
+      const parts: string[] = [];
+      if (newProducts.length > 0) parts.push(`${newProducts.length} added`);
+      if (updatedProducts.length > 0) parts.push(`${updatedProducts.length} updated`);
+      if (allowCats) parts.push(`${newCategories.length} categories created`);
+
+      return {
+        ...prev,
+        categories: allowCats ? [...prev.categories, ...newCategories] : prev.categories,
+        products: [...newProducts, ...mergedExisting],
+        auditLogs: pushAudit(
+          prev,
+          'Inventory CSV Imported',
+          parts.join(', ')
+        ),
+      };
+    });
+
+    const summary: string[] = [];
+    if (newProducts.length > 0) summary.push(`${newProducts.length} added`);
+    if (updatedProducts.length > 0) summary.push(`${updatedProducts.length} updated`);
+    showToast(`CSV import complete: ${summary.join(', ')}.`);
   };
 
   const handleDeleteProduct = (productId: string) => {
@@ -2026,15 +2079,46 @@ export default function App() {
   const cartItemCount = cart.reduce((sum, i) => sum + i.qty, 0);
   const pendingRepairsCount = data.repairs.filter((r) => r.status !== 'Delivered').length;
   const lowStockCount = data.products.filter((p) => p.stock <= p.lowStockThreshold).length;
-  // Keep Owner menu item always visible in navigation (gated if non-owner opens it)
-  const visibleNavItems = ownerUnlocked
-    ? NAV_ITEMS
-    : NAV_ITEMS.filter((item) => item.id !== 'staff' && item.id !== 'cashbook' && item.id !== 'backup');
+  // Filter standard navigation items using Admin-configured visibility
+  const visibleNavItems = NAV_ITEMS.filter((item) =>
+    isVisibleForRole(
+      getMenuVisibility(data.settings, item.id as StandardMenuId),
+      ownerUnlocked
+    )
+  );
 
   const customMenus = data.customMenus || [];
   const visibleCustomMenus = customMenus.filter(
     (m) => m.visibleTo === 'all' || ownerUnlocked
   );
+
+  const visibleNavKey = visibleNavItems.map((i) => i.id).join(',');
+
+  const defaultLandingView: ViewId | 'no_access' =
+    visibleNavItems.find((i) => i.id === 'dashboard')?.id ??
+    (visibleNavItems.length > 0 ? visibleNavItems[0].id : undefined) ??
+    (ownerUnlocked ? 'owner' : 'no_access');
+
+  // Redirect cleanly if the active view is hidden/restricted for the current role
+  useEffect(() => {
+    if (activeView === 'owner') return;
+    if (activeView.startsWith('custom_menu_')) {
+      const menuId = activeView.replace('custom_menu_', '');
+      const menu = (data.customMenus || []).find((m) => m.id === menuId);
+      if (menu && (menu.visibleTo === 'all' || ownerUnlocked)) return;
+      setActiveView(defaultLandingView);
+      return;
+    }
+    if (activeView === 'no_access') {
+      if (defaultLandingView !== 'no_access') setActiveView(defaultLandingView);
+      return;
+    }
+    const isStandard = NAV_ITEMS.some((i) => i.id === activeView);
+    const allowedIds = new Set(visibleNavKey ? visibleNavKey.split(',') : []);
+    if (isStandard && !allowedIds.has(activeView)) {
+      setActiveView(defaultLandingView);
+    }
+  }, [activeView, defaultLandingView, ownerUnlocked, data.customMenus, visibleNavKey]);
 
   const isCustomView = activeView.startsWith('custom_menu_');
   const activeCustomMenu = isCustomView
@@ -2052,7 +2136,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => {
-            setActiveView('dashboard');
+            setActiveView(defaultLandingView);
             setMobileMenuOpen(false);
           }}
           className="flex items-center gap-2.5 min-w-0"
@@ -2306,7 +2390,7 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => setActiveView('dashboard')}
+            onClick={() => setActiveView(defaultLandingView)}
             className="flex items-center gap-2.5 min-w-0 text-left hover:opacity-95 transition-opacity"
           >
             {data.settings.profilePhoto ? (
@@ -2484,6 +2568,28 @@ export default function App() {
 
       {/* Main Content Canvas */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1400px] w-full mx-auto">
+          {activeView === 'no_access' && (
+            <div className="max-w-md mx-auto mt-10 bg-white border border-slate-200 rounded-xl p-7 text-center space-y-4">
+              <div className="w-12 h-12 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto">
+                <Lock className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <h1 className="text-lg font-bold text-slate-900">No Menus Visible</h1>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  The Admin has hidden or restricted all navigation menus for your account. Sign in as Admin to update menu visibility.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPinModalOpen(true)}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                Sign In as Owner
+              </button>
+            </div>
+          )}
+
           {activeView === 'dashboard' && (
             <DashboardView
               data={data}
@@ -2495,6 +2601,7 @@ export default function App() {
                 setInitialEditRepair(rep);
                 setActiveView('repairs');
               }}
+              onUpdateSettings={handleUpdateSettings}
             />
           )}
 
@@ -2527,6 +2634,7 @@ export default function App() {
               onOpenCart={() => setActiveView('pos')}
               onSaveProduct={handleSaveProduct}
               onSaveProductsBulk={handleSaveProductsBulk}
+              onImportProducts={handleImportProducts}
               onDeleteProduct={handleDeleteProduct}
               onAddCategory={handleAddCategory}
               onRenameCategory={handleRenameCategory}
@@ -2572,7 +2680,7 @@ export default function App() {
             />
           )}
 
-          {activeView === 'staff' && ownerUnlocked && (
+          {activeView === 'staff' && (
             <StaffView
               data={data}
               onSaveStaff={handleSaveStaff}
@@ -2609,6 +2717,7 @@ export default function App() {
                   setActiveView('inventory');
                 }}
                 onOpenCustomMenus={() => setCustomMenuModalOpen(true)}
+                onToggleCustomMenuVisibility={handleToggleCustomMenuVisibility}
                 onRecordExport={(detail) => handleLogBackup('CSV Export', detail, 'Success')}
                 onToast={showToast}
               />

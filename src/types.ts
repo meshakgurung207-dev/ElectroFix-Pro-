@@ -240,6 +240,8 @@ export interface AuditLog {
   detail: string;
 }
 
+export type MenuVisibilityMode = 'all' | 'owner_only' | 'hidden';
+
 export interface ShopSettings {
   shopName: string;
   address: string;
@@ -255,6 +257,10 @@ export interface ShopSettings {
   googleSpreadsheetId?: string;
   googleSpreadsheetName?: string;
   lastSyncedAt?: string;
+  /** Admin-controlled visibility for each standard navigation menu */
+  menuVisibility?: Partial<Record<Exclude<ViewId, 'owner'>, MenuVisibilityMode>>;
+  /** Admin-controlled visibility for the Weekly Sales & Repair Revenue chart on Live Dashboard */
+  dashboardWeeklyChartVisibility?: MenuVisibilityMode;
 }
 
 export interface AppData {
