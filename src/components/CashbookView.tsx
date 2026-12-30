@@ -12,8 +12,8 @@ import {
   sumSplits,
 } from './SplitPaymentInput';
 
-export const EXPENSE_CATS = ['Rent & Shop', 'Utilities', 'Stock Restock', 'Staff Advance', 'Salary Payment', 'Tea & Snacks', 'Tools & Supplies', 'Other Expense'];
-const INCOME_CATS = ['Repair & Sales', 'POS Sale', 'Due Collection', 'Accessory Bulk', 'Other Income'];
+export const EXPENSE_CATS = ['Rent & Shop', 'Utilities', 'Stock Restock', 'Delivery Expense', 'Staff Advance', 'Salary Payment', 'Tea & Snacks', 'Tools & Supplies', 'Other Expense'];
+const INCOME_CATS = ['Repair & Sales', 'POS Sale', 'Due Collection', 'Delivery Income', 'Accessory Bulk', 'Other Income'];
 
 interface CashbookViewProps {
   data: AppData;

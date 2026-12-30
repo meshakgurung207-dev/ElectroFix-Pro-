@@ -183,7 +183,16 @@ export interface CashbookEntry {
   description: string;
   amount: number;
   method: PaymentMethod;
-  refType?: 'sale' | 'due_collection' | 'restock' | 'supplier_payment' | 'salary_advance' | 'salary_payment' | 'manual';
+  refType?:
+    | 'sale'
+    | 'due_collection'
+    | 'restock'
+    | 'supplier_payment'
+    | 'salary_advance'
+    | 'salary_payment'
+    | 'delivery_incoming'
+    | 'delivery_outgoing'
+    | 'manual';
   refId?: string;
 }
 
@@ -334,17 +343,27 @@ export type IncomingCondition = 'Good' | 'Damaged' | 'Partial / Missing';
 export type IncomingDeliveryStatus = 'Expected' | 'Received';
 export type OutgoingDeliveryStatus = 'Pending' | 'Out for Delivery' | 'Delivered' | 'Returned';
 
+export interface DeliveryItemLine {
+  name: string;
+  qty?: string;
+  amount?: number;
+}
+
 export interface IncomingDelivery {
   id: string;
   dateTime: string; // ISO or YYYY-MM-DDTHH:mm
   fromName: string;
   fromPhone: string;
   itemsDescription: string;
+  items?: DeliveryItemLine[];
+  itemsAmount?: number;
   quantityPackages: string;
   trackingNo?: string;
   condition: IncomingCondition;
   deliveryCharge?: number;
   chargePaid: 'Yes' | 'No';
+  paymentPaid?: 'Yes' | 'No';
+  paymentMethod?: PaymentMethod;
   receivedBy: string;
   status: IncomingDeliveryStatus;
   notes: string;
@@ -358,10 +377,14 @@ export interface OutgoingDelivery {
   toName: string;
   toPhone: string;
   itemsDescription: string;
+  items?: DeliveryItemLine[];
+  itemsAmount?: number;
   deliveredBy: string;
   trackingNo?: string;
   deliveryCharge?: number;
   codAmount?: number;
+  paymentReceived?: 'Yes' | 'No';
+  paymentMethod?: PaymentMethod;
   handedTo: string;
   status: OutgoingDeliveryStatus;
   notes: string;

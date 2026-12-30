@@ -95,6 +95,13 @@ import { MenuVisibilityModal } from './components/MenuVisibilityModal';
 import { ContactsView } from './components/ContactsView';
 import { DeliveriesView } from './components/DeliveriesView';
 import { loadDeliveriesData, saveDeliveriesData } from './utils/deliveriesStorage';
+import {
+  getIncomingExpenseAmount,
+  getOutgoingIncomeAmount,
+  removeDeliveryCashbookEntry,
+  syncIncomingDeliveryCashbook,
+  syncOutgoingDeliveryCashbook,
+} from './utils/deliveryFinance';
 import { ParsedContactRow, applyContactsImport } from './utils/contactsCsv';
 import { RestockBatchItemInput } from './components/RestockLogModal';
 import {
@@ -2121,7 +2128,7 @@ export default function App() {
     );
   };
 
-  // --- Standalone Deliveries Logbook Handlers (strictly isolated from Inventory, Repairs, POS & Cashbook) ---
+  // --- Deliveries Logbook Handlers (never modify Inventory & Stock; amounts sync to Cashbook Income & Expenses) ---
   const handleSaveIncomingDelivery = (record: IncomingDelivery, isNew: boolean) => {
     if (!isNew && !ownerUnlocked) {
       showToast('Admin / Owner mode required to edit delivery records.', 'error');
@@ -2133,19 +2140,40 @@ export default function App() {
         ? [record, ...prev.incoming]
         : prev.incoming.map((d) => (d.id === record.id ? record : d)),
     }));
+    const expenseAmt = getIncomingExpenseAmount(record);
+    setData((prev) => ({
+      ...prev,
+      cashbook: syncIncomingDeliveryCashbook(prev.cashbook, record),
+      auditLogs: pushAudit(
+        prev,
+        isNew ? 'Incoming Delivery Logged' : 'Incoming Delivery Updated',
+        `${record.fromName}${expenseAmt > 0 ? ` · Expense ${formatNPR(expenseAmt)}` : ''}`
+      ),
+    }));
     showToast(
       isNew
-        ? `Incoming delivery from "${record.fromName}" logged.`
+        ? `Incoming delivery from "${record.fromName}" logged${
+            expenseAmt > 0 ? ` · Expense ${formatNPR(expenseAmt)}` : ''
+          }.`
         : `Incoming delivery from "${record.fromName}" updated.`
     );
   };
 
   const handleUpdateIncomingStatus = (id: string, status: IncomingDeliveryStatus) => {
+    const existing = deliveries.incoming.find((d) => d.id === id);
+    if (!existing) return;
+    const updated: IncomingDelivery = {
+      ...existing,
+      status,
+      updatedAt: new Date().toISOString(),
+    };
     setDeliveries((prev) => ({
       ...prev,
-      incoming: prev.incoming.map((d) =>
-        d.id === id ? { ...d, status, updatedAt: new Date().toISOString() } : d
-      ),
+      incoming: prev.incoming.map((d) => (d.id === id ? updated : d)),
+    }));
+    setData((prev) => ({
+      ...prev,
+      cashbook: syncIncomingDeliveryCashbook(prev.cashbook, updated),
     }));
     showToast(`Incoming delivery marked ${status}.`);
   };
@@ -2158,6 +2186,11 @@ export default function App() {
     setDeliveries((prev) => ({
       ...prev,
       incoming: prev.incoming.filter((d) => d.id !== id),
+    }));
+    setData((prev) => ({
+      ...prev,
+      cashbook: removeDeliveryCashbookEntry(prev.cashbook, 'delivery_incoming', id),
+      auditLogs: pushAudit(prev, 'Incoming Delivery Deleted', id),
     }));
     showToast('Incoming delivery deleted.');
   };
@@ -2173,19 +2206,46 @@ export default function App() {
         ? [record, ...prev.outgoing]
         : prev.outgoing.map((d) => (d.id === record.id ? record : d)),
     }));
+    const incomeAmt = getOutgoingIncomeAmount(record);
+    setData((prev) => ({
+      ...prev,
+      cashbook: syncOutgoingDeliveryCashbook(prev.cashbook, record),
+      auditLogs: pushAudit(
+        prev,
+        isNew ? 'Outgoing Delivery Logged' : 'Outgoing Delivery Updated',
+        `${record.toName}${incomeAmt > 0 ? ` · Income ${formatNPR(incomeAmt)}` : ''}`
+      ),
+    }));
     showToast(
       isNew
-        ? `Outgoing delivery to "${record.toName}" logged.`
+        ? `Outgoing delivery to "${record.toName}" logged${
+            incomeAmt > 0 ? ` · Income ${formatNPR(incomeAmt)}` : ''
+          }.`
         : `Outgoing delivery to "${record.toName}" updated.`
     );
   };
 
   const handleUpdateOutgoingStatus = (id: string, status: OutgoingDeliveryStatus) => {
+    const existing = deliveries.outgoing.find((d) => d.id === id);
+    if (!existing) return;
+    const updated: OutgoingDelivery = {
+      ...existing,
+      status,
+      paymentReceived:
+        status === 'Delivered'
+          ? 'Yes'
+          : status === 'Returned'
+          ? 'No'
+          : existing.paymentReceived,
+      updatedAt: new Date().toISOString(),
+    };
     setDeliveries((prev) => ({
       ...prev,
-      outgoing: prev.outgoing.map((d) =>
-        d.id === id ? { ...d, status, updatedAt: new Date().toISOString() } : d
-      ),
+      outgoing: prev.outgoing.map((d) => (d.id === id ? updated : d)),
+    }));
+    setData((prev) => ({
+      ...prev,
+      cashbook: syncOutgoingDeliveryCashbook(prev.cashbook, updated),
     }));
     showToast(`Outgoing delivery marked ${status}.`);
   };
@@ -2198,6 +2258,11 @@ export default function App() {
     setDeliveries((prev) => ({
       ...prev,
       outgoing: prev.outgoing.filter((d) => d.id !== id),
+    }));
+    setData((prev) => ({
+      ...prev,
+      cashbook: removeDeliveryCashbookEntry(prev.cashbook, 'delivery_outgoing', id),
+      auditLogs: pushAudit(prev, 'Outgoing Delivery Deleted', id),
     }));
     showToast('Outgoing delivery deleted.');
   };

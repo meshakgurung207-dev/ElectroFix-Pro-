@@ -15,17 +15,27 @@ import {
 } from 'lucide-react';
 import {
   DeliveriesData,
+  DeliveryItemLine,
   IncomingCondition,
   IncomingDelivery,
   IncomingDeliveryStatus,
   OutgoingDelivery,
   OutgoingDeliveryStatus,
+  PaymentMethod,
 } from '../types';
 import { downloadCSV, formatNPR, genId, todayISO } from '../utils/storage';
+import {
+  getDeliveryItemsTotal,
+  getIncomingExpenseAmount,
+  getIncomingItemsAmount,
+  getOutgoingIncomeAmount,
+  getOutgoingItemsAmount,
+} from '../utils/deliveryFinance';
 import { AmountInput } from './AmountInput';
 import { DeliveriesTrendChart } from './DeliveriesTrendChart';
 import { DualDateTime } from './DualDate';
 import { NotifyOptions } from './RepairsView';
+import { ALL_PAYMENT_METHODS } from './SplitPaymentInput';
 
 type DeliveryTab = 'incoming' | 'outgoing';
 
@@ -61,6 +71,149 @@ function currentLocalDateTimeInput(): string {
   const tzOffset = now.getTimezoneOffset() * 60000;
   return new Date(now.getTime() - tzOffset).toISOString().slice(0, 16);
 }
+
+function cleanDeliveryItems(items: DeliveryItemLine[]): DeliveryItemLine[] {
+  return items
+    .map((item) => ({
+      name: item.name.trim(),
+      qty: item.qty?.trim() || undefined,
+      amount: Number(item.amount) > 0 ? Number(item.amount) : undefined,
+    }))
+    .filter((item) => item.name.length > 0);
+}
+
+function formatDeliveryItemsSummary(items: DeliveryItemLine[]): string {
+  return cleanDeliveryItems(items)
+    .map((item) => (item.qty ? `${item.name} (${item.qty})` : item.name))
+    .join(', ');
+}
+
+function getRecordItems(record: {
+  items?: DeliveryItemLine[];
+  itemsDescription: string;
+  itemsAmount?: number;
+}): DeliveryItemLine[] {
+  if (Array.isArray(record.items) && record.items.length > 0) {
+    return record.items.map((item, idx) => ({
+      name: item.name,
+      qty: item.qty || '',
+      amount:
+        item.amount !== undefined
+          ? item.amount
+          : idx === 0 && record.items?.length === 1 && record.itemsAmount
+          ? record.itemsAmount
+          : 0,
+    }));
+  }
+  if (record.itemsDescription?.trim()) {
+    return [{ name: record.itemsDescription.trim(), qty: '', amount: record.itemsAmount || 0 }];
+  }
+  return [{ name: '', qty: '', amount: 0 }];
+}
+
+interface DeliveryItemsEditorProps {
+  items: DeliveryItemLine[];
+  onChange: (next: DeliveryItemLine[]) => void;
+  placeholder: string;
+  amountLabel?: string;
+}
+
+const DeliveryItemsEditor: React.FC<DeliveryItemsEditorProps> = ({
+  items,
+  onChange,
+  placeholder,
+  amountLabel = 'Amount (Rs.)',
+}) => {
+  const handleUpdate = (index: number, patch: Partial<DeliveryItemLine>) => {
+    onChange(items.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+  };
+
+  const handleAdd = () => {
+    onChange([...items, { name: '', qty: '', amount: 0 }]);
+  };
+
+  const handleRemove = (index: number) => {
+    if (items.length <= 1) return;
+    onChange(items.filter((_, i) => i !== index));
+  };
+
+  const itemsTotal = getDeliveryItemsTotal(items);
+
+  return (
+    <div className="sm:col-span-2 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <label className="block text-xs font-medium text-slate-700">
+          Items / Description *{' '}
+          <span className="text-[11px] font-normal text-slate-500">
+            ({items.length} {items.length === 1 ? 'item' : 'items'} · does not change Inventory &amp; Stock)
+          </span>
+        </label>
+        <button
+          type="button"
+          onClick={handleAdd}
+          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md transition-colors"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          Add Item
+        </button>
+      </div>
+
+      <div className="space-y-2">
+        {items.map((item, idx) => (
+          <div key={idx} className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+            <span className="w-6 h-8 flex items-center justify-center text-xs font-mono font-semibold text-slate-500 bg-slate-100 rounded-md shrink-0">
+              {idx + 1}
+            </span>
+            <input
+              required={idx === 0}
+              type="text"
+              value={item.name}
+              onChange={(e) => handleUpdate(idx, { name: e.target.value })}
+              placeholder={idx === 0 ? placeholder : 'Another item / part description...'}
+              className="flex-1 min-w-[160px] px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+            <input
+              type="text"
+              value={item.qty || ''}
+              onChange={(e) => handleUpdate(idx, { qty: e.target.value })}
+              placeholder="Qty (2 pcs)"
+              className="w-24 sm:w-28 px-2.5 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 shrink-0"
+            />
+            <div className="w-28 sm:w-32 shrink-0">
+              <AmountInput
+                value={Number(item.amount) || 0}
+                onValueChange={(val) => handleUpdate(idx, { amount: val })}
+                placeholder={amountLabel}
+                aria-label={`${amountLabel} for item ${idx + 1}`}
+                className="w-full px-2.5 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+            </div>
+            {items.length > 1 && (
+              <button
+                type="button"
+                onClick={() => handleRemove(idx)}
+                title="Remove item"
+                aria-label={`Remove item ${idx + 1}`}
+                className="p-2 text-red-600 hover:bg-red-50 border border-slate-200 rounded-lg transition-colors shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {itemsTotal > 0 && (
+        <div className="flex items-center justify-end text-xs font-medium text-slate-600 pt-0.5">
+          <span>Items Subtotal:</span>
+          <span className="ml-1.5 font-mono font-bold text-slate-900 tabular-nums">
+            {formatNPR(itemsTotal)}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+};
 
 interface DeliveriesViewProps {
   deliveries: DeliveriesData;
@@ -110,12 +263,14 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
   const [inDateTime, setInDateTime] = useState(currentLocalDateTimeInput);
   const [inFromName, setInFromName] = useState('');
   const [inFromPhone, setInFromPhone] = useState('');
-  const [inItems, setInItems] = useState('');
+  const [inItems, setInItems] = useState<DeliveryItemLine[]>([{ name: '', qty: '', amount: 0 }]);
   const [inQuantity, setInQuantity] = useState('');
   const [inTracking, setInTracking] = useState('');
   const [inCondition, setInCondition] = useState<IncomingCondition>('Good');
   const [inCharge, setInCharge] = useState<number>(0);
   const [inChargePaid, setInChargePaid] = useState<'Yes' | 'No'>('No');
+  const [inPaymentPaid, setInPaymentPaid] = useState<'Yes' | 'No'>('Yes');
+  const [inPaymentMethod, setInPaymentMethod] = useState<PaymentMethod>('Cash');
   const [inReceivedBy, setInReceivedBy] = useState('');
   const [inStatus, setInStatus] = useState<IncomingDeliveryStatus>('Expected');
   const [inNotes, setInNotes] = useState('');
@@ -126,11 +281,13 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
   const [outDateTime, setOutDateTime] = useState(currentLocalDateTimeInput);
   const [outToName, setOutToName] = useState('');
   const [outToPhone, setOutToPhone] = useState('');
-  const [outItems, setOutItems] = useState('');
+  const [outItems, setOutItems] = useState<DeliveryItemLine[]>([{ name: '', qty: '', amount: 0 }]);
   const [outDeliveredBy, setOutDeliveredBy] = useState('');
   const [outTracking, setOutTracking] = useState('');
   const [outCharge, setOutCharge] = useState<number>(0);
   const [outCod, setOutCod] = useState<number>(0);
+  const [outPaymentReceived, setOutPaymentReceived] = useState<'Yes' | 'No'>('Yes');
+  const [outPaymentMethod, setOutPaymentMethod] = useState<PaymentMethod>('Cash');
   const [outHandedTo, setOutHandedTo] = useState('Self');
   const [outStatus, setOutStatus] = useState<OutgoingDeliveryStatus>('Pending');
   const [outNotes, setOutNotes] = useState('');
@@ -157,7 +314,23 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
     const deliveredToday = deliveries.outgoing.filter(
       (d) => d.status === 'Delivered' && d.dateTime.slice(0, 10) === today
     ).length;
-    return { expectedIncoming, receivedToday, outForDelivery, deliveredToday };
+    const totalIncomingExpense = deliveries.incoming.reduce(
+      (sum, d) => sum + getIncomingExpenseAmount(d),
+      0
+    );
+    const totalOutgoingIncome = deliveries.outgoing.reduce(
+      (sum, d) => sum + getOutgoingIncomeAmount(d),
+      0
+    );
+    return {
+      expectedIncoming,
+      receivedToday,
+      outForDelivery,
+      deliveredToday,
+      totalIncomingExpense,
+      totalOutgoingIncome,
+      netDeliveryCashflow: totalOutgoingIncome - totalIncomingExpense,
+    };
   }, [deliveries.incoming, deliveries.outgoing, today]);
 
   const filteredIncoming = useMemo(() => {
@@ -170,6 +343,11 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
           d.fromName.toLowerCase().includes(q) ||
           d.fromPhone.toLowerCase().includes(q) ||
           d.itemsDescription.toLowerCase().includes(q) ||
+          (d.items || []).some(
+            (item) =>
+              item.name.toLowerCase().includes(q) ||
+              (item.qty || '').toLowerCase().includes(q)
+          ) ||
           (d.trackingNo || '').toLowerCase().includes(q) ||
           d.receivedBy.toLowerCase().includes(q) ||
           d.notes.toLowerCase().includes(q)
@@ -188,6 +366,11 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
           d.toName.toLowerCase().includes(q) ||
           d.toPhone.toLowerCase().includes(q) ||
           d.itemsDescription.toLowerCase().includes(q) ||
+          (d.items || []).some(
+            (item) =>
+              item.name.toLowerCase().includes(q) ||
+              (item.qty || '').toLowerCase().includes(q)
+          ) ||
           (d.trackingNo || '').toLowerCase().includes(q) ||
           d.deliveredBy.toLowerCase().includes(q) ||
           d.handedTo.toLowerCase().includes(q) ||
@@ -208,12 +391,14 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
     setInDateTime(currentLocalDateTimeInput());
     setInFromName('');
     setInFromPhone('');
-    setInItems('');
+    setInItems([{ name: '', qty: '', amount: 0 }]);
     setInQuantity('');
     setInTracking('');
     setInCondition('Good');
     setInCharge(0);
     setInChargePaid('No');
+    setInPaymentPaid('Yes');
+    setInPaymentMethod('Cash');
     setInReceivedBy('');
     setInStatus('Expected');
     setInNotes('');
@@ -229,12 +414,14 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
     setInDateTime(d.dateTime.slice(0, 16) || currentLocalDateTimeInput());
     setInFromName(d.fromName);
     setInFromPhone(d.fromPhone);
-    setInItems(d.itemsDescription);
+    setInItems(getRecordItems(d));
     setInQuantity(d.quantityPackages);
     setInTracking(d.trackingNo || '');
     setInCondition(d.condition);
     setInCharge(d.deliveryCharge || 0);
     setInChargePaid(d.chargePaid);
+    setInPaymentPaid(d.paymentPaid ?? 'Yes');
+    setInPaymentMethod(d.paymentMethod ?? 'Cash');
     setInReceivedBy(d.receivedBy);
     setInStatus(d.status);
     setInNotes(d.notes);
@@ -247,7 +434,10 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
       onRequestUnlock();
       return;
     }
-    if (!inFromName.trim() || !inItems.trim()) return;
+    const cleanedItems = cleanDeliveryItems(inItems);
+    const itemsSummary = formatDeliveryItemsSummary(cleanedItems);
+    const itemsTotal = getDeliveryItemsTotal(cleanedItems);
+    if (!inFromName.trim() || cleanedItems.length === 0) return;
     const now = new Date().toISOString();
     const record: IncomingDelivery = editingIn
       ? {
@@ -255,12 +445,16 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
           dateTime: inDateTime || currentLocalDateTimeInput(),
           fromName: inFromName.trim(),
           fromPhone: inFromPhone.trim(),
-          itemsDescription: inItems.trim(),
+          itemsDescription: itemsSummary,
+          items: cleanedItems,
+          itemsAmount: itemsTotal > 0 ? itemsTotal : undefined,
           quantityPackages: inQuantity.trim(),
           trackingNo: inTracking.trim() || undefined,
           condition: inCondition,
           deliveryCharge: Number(inCharge || 0) > 0 ? Number(inCharge) : undefined,
           chargePaid: inChargePaid,
+          paymentPaid: inPaymentPaid,
+          paymentMethod: inPaymentMethod,
           receivedBy: inReceivedBy.trim(),
           status: inStatus,
           notes: inNotes.trim(),
@@ -271,12 +465,16 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
           dateTime: inDateTime || currentLocalDateTimeInput(),
           fromName: inFromName.trim(),
           fromPhone: inFromPhone.trim(),
-          itemsDescription: inItems.trim(),
+          itemsDescription: itemsSummary,
+          items: cleanedItems,
+          itemsAmount: itemsTotal > 0 ? itemsTotal : undefined,
           quantityPackages: inQuantity.trim(),
           trackingNo: inTracking.trim() || undefined,
           condition: inCondition,
           deliveryCharge: Number(inCharge || 0) > 0 ? Number(inCharge) : undefined,
           chargePaid: inChargePaid,
+          paymentPaid: inPaymentPaid,
+          paymentMethod: inPaymentMethod,
           receivedBy: inReceivedBy.trim(),
           status: inStatus,
           notes: inNotes.trim(),
@@ -293,11 +491,13 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
     setOutDateTime(currentLocalDateTimeInput());
     setOutToName('');
     setOutToPhone('');
-    setOutItems('');
+    setOutItems([{ name: '', qty: '', amount: 0 }]);
     setOutDeliveredBy('');
     setOutTracking('');
     setOutCharge(0);
     setOutCod(0);
+    setOutPaymentReceived('Yes');
+    setOutPaymentMethod('Cash');
     setOutHandedTo('Self');
     setOutStatus('Pending');
     setOutNotes('');
@@ -313,11 +513,13 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
     setOutDateTime(d.dateTime.slice(0, 16) || currentLocalDateTimeInput());
     setOutToName(d.toName);
     setOutToPhone(d.toPhone);
-    setOutItems(d.itemsDescription);
+    setOutItems(getRecordItems(d));
     setOutDeliveredBy(d.deliveredBy);
     setOutTracking(d.trackingNo || '');
     setOutCharge(d.deliveryCharge || 0);
     setOutCod(d.codAmount || 0);
+    setOutPaymentReceived(d.paymentReceived ?? 'Yes');
+    setOutPaymentMethod(d.paymentMethod ?? 'Cash');
     setOutHandedTo(d.handedTo);
     setOutStatus(d.status);
     setOutNotes(d.notes);
@@ -330,7 +532,10 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
       onRequestUnlock();
       return;
     }
-    if (!outToName.trim() || !outItems.trim()) return;
+    const cleanedItems = cleanDeliveryItems(outItems);
+    const itemsSummary = formatDeliveryItemsSummary(cleanedItems);
+    const itemsTotal = getDeliveryItemsTotal(cleanedItems);
+    if (!outToName.trim() || cleanedItems.length === 0) return;
     const now = new Date().toISOString();
     const record: OutgoingDelivery = editingOut
       ? {
@@ -338,11 +543,15 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
           dateTime: outDateTime || currentLocalDateTimeInput(),
           toName: outToName.trim(),
           toPhone: outToPhone.trim(),
-          itemsDescription: outItems.trim(),
+          itemsDescription: itemsSummary,
+          items: cleanedItems,
+          itemsAmount: itemsTotal > 0 ? itemsTotal : undefined,
           deliveredBy: outDeliveredBy.trim(),
           trackingNo: outTracking.trim() || undefined,
           deliveryCharge: Number(outCharge || 0) > 0 ? Number(outCharge) : undefined,
           codAmount: Number(outCod || 0) > 0 ? Number(outCod) : undefined,
+          paymentReceived: outStatus === 'Returned' ? 'No' : outPaymentReceived,
+          paymentMethod: outPaymentMethod,
           handedTo: outHandedTo.trim(),
           status: outStatus,
           notes: outNotes.trim(),
@@ -353,11 +562,15 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
           dateTime: outDateTime || currentLocalDateTimeInput(),
           toName: outToName.trim(),
           toPhone: outToPhone.trim(),
-          itemsDescription: outItems.trim(),
+          itemsDescription: itemsSummary,
+          items: cleanedItems,
+          itemsAmount: itemsTotal > 0 ? itemsTotal : undefined,
           deliveredBy: outDeliveredBy.trim(),
           trackingNo: outTracking.trim() || undefined,
           deliveryCharge: Number(outCharge || 0) > 0 ? Number(outCharge) : undefined,
           codAmount: Number(outCod || 0) > 0 ? Number(outCod) : undefined,
+          paymentReceived: outStatus === 'Returned' ? 'No' : outPaymentReceived,
+          paymentMethod: outPaymentMethod,
           handedTo: outHandedTo.trim(),
           status: outStatus,
           notes: outNotes.trim(),
@@ -383,11 +596,18 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
       Returned: 'फिर्ता भएको (Returned)',
     };
 
+    const itemsList =
+      d.items && d.items.length > 1
+        ? d.items
+            .map((it, idx) => `  ${idx + 1}. ${it.name}${it.qty ? ` (${it.qty})` : ''}`)
+            .join('\n')
+        : '';
+
     const nepaliMessage = [
       `नमस्ते ${d.toName},`,
       `${shop} बाट डेलिभरी जानकारी:`,
       d.trackingNo ? `ट्र्याकिङ / स्लिप नं.: ${d.trackingNo}` : '',
-      `सामान: ${d.itemsDescription}`,
+      itemsList ? `सामानहरू:\n${itemsList}` : `सामान: ${d.itemsDescription}`,
       `अवस्था: ${statusNp[d.status]}`,
       d.deliveredBy ? `डेलिभरी गर्ने: ${d.deliveredBy}` : '',
       codVal > 0 ? `COD रकम: ${formatNPR(codVal)}` : '',
@@ -402,7 +622,7 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
       `Namaste ${d.toName},`,
       `Delivery update from ${shop}:`,
       d.trackingNo ? `Slip / Tracking No.: ${d.trackingNo}` : '',
-      `Items: ${d.itemsDescription}`,
+      itemsList ? `Items:\n${itemsList}` : `Items: ${d.itemsDescription}`,
       `Status: ${d.status}`,
       d.deliveredBy ? `Delivered By: ${d.deliveredBy}` : '',
       codVal > 0 ? `COD Amount: ${formatNPR(codVal)}` : '',
@@ -429,11 +649,15 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
         'From Name',
         'From Phone',
         'Items / Description',
+        'Items Amount (Rs.)',
         'Quantity / Packages',
         'Tracking / Bill No.',
         'Condition',
         'Delivery Charge (Rs.)',
         'Charge Paid',
+        'Items Paid',
+        'Payment Method',
+        'Total Expense (Rs.)',
         'Received By',
         'Status',
         'Notes',
@@ -443,11 +667,15 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
         d.fromName,
         d.fromPhone,
         d.itemsDescription,
+        getIncomingItemsAmount(d),
         d.quantityPackages,
         d.trackingNo || '',
         d.condition,
         d.deliveryCharge ?? 0,
         d.chargePaid,
+        d.paymentPaid ?? 'Yes',
+        d.paymentMethod ?? 'Cash',
+        getIncomingExpenseAmount(d),
         d.receivedBy,
         d.status,
         d.notes,
@@ -460,10 +688,14 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
         'To Name',
         'To Phone',
         'Items / Description',
+        'Items Amount (Rs.)',
         'Delivered By',
         'Tracking / Slip No.',
         'Delivery Charge (Rs.)',
         'COD Amount (Rs.)',
+        'Payment Collected',
+        'Payment Method',
+        'Total Income (Rs.)',
         'Handed To',
         'Status',
         'Notes',
@@ -473,10 +705,14 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
         d.toName,
         d.toPhone,
         d.itemsDescription,
+        getOutgoingItemsAmount(d),
         d.deliveredBy,
         d.trackingNo || '',
         d.deliveryCharge ?? 0,
         d.codAmount ?? 0,
+        d.status === 'Returned' ? 'No' : d.paymentReceived ?? 'Yes',
+        d.paymentMethod ?? 'Cash',
+        getOutgoingIncomeAmount(d),
         d.handedTo,
         d.status,
         d.notes,
@@ -513,7 +749,7 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
             )}
           </div>
           <p className="text-sm text-slate-500 mt-1">
-            Independent delivery register · Track incoming parcels and outgoing dispatches without affecting inventory or accounts
+            Items delivered to/by shop do not add to or deduct from Inventory &amp; Stock · Delivery amounts calculate into Cashbook Income &amp; Expenses
           </p>
         </div>
 
@@ -589,6 +825,48 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
           </div>
           <div className="mt-1 text-[11px] text-slate-500">
             Outgoing marked Delivered today
+          </div>
+        </div>
+      </div>
+
+      {/* Delivery Income & Expenses Summary (Cashbook Synced) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 bg-white border border-slate-200 rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+        <div className="px-5 py-3.5">
+          <div className="text-xs font-medium text-slate-500">
+            Delivery Income (Outgoing)
+          </div>
+          <div className="mt-1 font-mono text-lg font-semibold text-emerald-700 tabular-nums">
+            +{formatNPR(kpis.totalOutgoingIncome)}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            Synced to Cashbook &amp; Total Income
+          </div>
+        </div>
+        <div className="px-5 py-3.5">
+          <div className="text-xs font-medium text-slate-500">
+            Delivery Expenses (Incoming)
+          </div>
+          <div className="mt-1 font-mono text-lg font-semibold text-red-600 tabular-nums">
+            −{formatNPR(kpis.totalIncomingExpense)}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            Synced to Cashbook &amp; Total Expenses
+          </div>
+        </div>
+        <div className="px-5 py-3.5">
+          <div className="text-xs font-medium text-slate-500">
+            Net Delivery Balance (In − Out)
+          </div>
+          <div
+            className={`mt-1 font-mono text-lg font-bold tabular-nums ${
+              kpis.netDeliveryCashflow < 0 ? 'text-red-600' : 'text-slate-900'
+            }`}
+          >
+            {kpis.netDeliveryCashflow >= 0 ? '+' : '−'}
+            {formatNPR(Math.abs(kpis.netDeliveryCashflow))}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            Inventory &amp; Stock remains unchanged
           </div>
         </div>
       </div>
@@ -724,11 +1002,39 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                           </div>
                         )}
                       </td>
-                      <td className="px-4 py-3.5 align-top max-w-[260px]">
-                        <div className="text-slate-800">{d.itemsDescription}</div>
+                      <td className="px-4 py-3.5 align-top max-w-[300px]">
+                        {d.items && d.items.length > 1 ? (
+                          <ul className="space-y-0.5 text-slate-800">
+                            {d.items.map((item, idx) => (
+                              <li key={idx} className="text-xs leading-snug">
+                                <span className="font-mono text-slate-400 mr-1">{idx + 1}.</span>
+                                <span>{item.name}</span>
+                                {item.qty && (
+                                  <span className="ml-1 text-[11px] font-medium text-slate-500">
+                                    ({item.qty})
+                                  </span>
+                                )}
+                                {item.amount && item.amount > 0 && (
+                                  <span className="ml-1.5 font-mono text-[11px] font-semibold text-slate-700">
+                                    — {formatNPR(item.amount)}
+                                  </span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <div className="text-slate-800">
+                            <span>{d.itemsDescription}</span>
+                            {getIncomingItemsAmount(d) > 0 && (
+                              <span className="ml-1.5 font-mono text-xs font-semibold text-slate-700">
+                                — {formatNPR(getIncomingItemsAmount(d))}
+                              </span>
+                            )}
+                          </div>
+                        )}
                         {d.quantityPackages && (
-                          <div className="text-xs font-medium text-slate-500 mt-0.5">
-                            Qty: {d.quantityPackages}
+                          <div className="text-xs font-medium text-slate-500 mt-1">
+                            Packages: {d.quantityPackages}
                           </div>
                         )}
                         {d.notes && (
@@ -745,9 +1051,20 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                         </span>
                         <div className="text-xs font-mono text-slate-700 mt-1">
                           {d.deliveryCharge && d.deliveryCharge > 0
-                            ? `${formatNPR(d.deliveryCharge)} · Paid: ${d.chargePaid}`
-                            : `Paid: ${d.chargePaid}`}
+                            ? `Fee: ${formatNPR(d.deliveryCharge)} · Paid: ${d.chargePaid}`
+                            : `Fee Paid: ${d.chargePaid}`}
                         </div>
+                        {getIncomingExpenseAmount(d) > 0 ? (
+                          <div className="text-xs font-mono font-semibold text-red-600 mt-0.5 tabular-nums">
+                            Expense: −{formatNPR(getIncomingExpenseAmount(d))} ({d.paymentMethod || 'Cash'})
+                          </div>
+                        ) : (
+                          getIncomingItemsAmount(d) > 0 && (
+                            <div className="text-[11px] text-amber-700 mt-0.5">
+                              Unpaid ({formatNPR(getIncomingItemsAmount(d))})
+                            </div>
+                          )
+                        )}
                       </td>
                       <td className="px-4 py-3.5 align-top whitespace-nowrap text-xs text-slate-700">
                         {d.receivedBy || '—'}
@@ -862,8 +1179,36 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                           </div>
                         )}
                       </td>
-                      <td className="px-4 py-3.5 align-top max-w-[260px]">
-                        <div className="text-slate-800">{d.itemsDescription}</div>
+                      <td className="px-4 py-3.5 align-top max-w-[300px]">
+                        {d.items && d.items.length > 1 ? (
+                          <ul className="space-y-0.5 text-slate-800">
+                            {d.items.map((item, idx) => (
+                              <li key={idx} className="text-xs leading-snug">
+                                <span className="font-mono text-slate-400 mr-1">{idx + 1}.</span>
+                                <span>{item.name}</span>
+                                {item.qty && (
+                                  <span className="ml-1 text-[11px] font-medium text-slate-500">
+                                    ({item.qty})
+                                  </span>
+                                )}
+                                {item.amount && item.amount > 0 && (
+                                  <span className="ml-1.5 font-mono text-[11px] font-semibold text-slate-700">
+                                    — {formatNPR(item.amount)}
+                                  </span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <div className="text-slate-800">
+                            <span>{d.itemsDescription}</span>
+                            {getOutgoingItemsAmount(d) > 0 && (
+                              <span className="ml-1.5 font-mono text-xs font-semibold text-slate-700">
+                                — {formatNPR(getOutgoingItemsAmount(d))}
+                              </span>
+                            )}
+                          </div>
+                        )}
                         {d.notes && (
                           <div className="text-xs text-slate-500 mt-0.5 line-clamp-2" title={d.notes}>
                             {d.notes}
@@ -882,12 +1227,25 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                         <div className="font-mono font-semibold text-slate-900 tabular-nums">
                           {d.codAmount && d.codAmount > 0
                             ? `COD ${formatNPR(d.codAmount)}`
+                            : getOutgoingItemsAmount(d) > 0
+                            ? formatNPR(getOutgoingItemsAmount(d))
                             : 'No COD'}
                         </div>
                         {d.deliveryCharge && d.deliveryCharge > 0 && (
                           <div className="text-xs font-mono text-slate-500 tabular-nums mt-0.5">
                             Fee {formatNPR(d.deliveryCharge)}
                           </div>
+                        )}
+                        {getOutgoingIncomeAmount(d) > 0 ? (
+                          <div className="text-xs font-mono font-semibold text-emerald-700 tabular-nums mt-0.5">
+                            Income: +{formatNPR(getOutgoingIncomeAmount(d))} ({d.paymentMethod || 'Cash'})
+                          </div>
+                        ) : (
+                          (d.codAmount || getOutgoingItemsAmount(d) || d.deliveryCharge) ? (
+                            <div className="text-[11px] text-amber-700 mt-0.5">
+                              {d.status === 'Returned' ? 'Returned (Rs. 0)' : 'Pending Collection'}
+                            </div>
+                          ) : null
                         )}
                       </td>
                       <td className="px-4 py-3.5 align-top whitespace-nowrap">
@@ -1049,19 +1407,11 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                   />
                 </div>
 
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Items / Description *
-                  </label>
-                  <input
-                    required
-                    type="text"
-                    value={inItems}
-                    onChange={(e) => setInItems(e.target.value)}
-                    placeholder="e.g., iPhone 13 OLED panels & Type-C flex boards"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
-                </div>
+                <DeliveryItemsEditor
+                  items={inItems}
+                  onChange={setInItems}
+                  placeholder="e.g., iPhone 13 OLED panel"
+                />
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -1130,7 +1480,7 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Charge Paid
+                    Delivery Charge Paid
                   </label>
                   <select
                     value={inChargePaid}
@@ -1139,6 +1489,36 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                   >
                     <option value="No">No</option>
                     <option value="Yes">Yes</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Items Amount Paid (Count as Expense)
+                  </label>
+                  <select
+                    value={inPaymentPaid}
+                    onChange={(e) => setInPaymentPaid(e.target.value as 'Yes' | 'No')}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  >
+                    <option value="Yes">Yes — Count in Expenses</option>
+                    <option value="No">No — Unpaid / Credit</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Payment Method
+                  </label>
+                  <select
+                    value={inPaymentMethod}
+                    onChange={(e) => setInPaymentMethod(e.target.value as PaymentMethod)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  >
+                    {ALL_PAYMENT_METHODS.map((pm) => (
+                      <option key={pm} value={pm}>
+                        {pm}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -1155,6 +1535,22 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                   />
                 </div>
               </div>
+
+              {(() => {
+                const previewExpense =
+                  (inPaymentPaid === 'Yes' ? getDeliveryItemsTotal(inItems) : 0) +
+                  (inChargePaid === 'Yes' ? Math.max(0, Number(inCharge) || 0) : 0);
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+                    <span className="text-slate-600">
+                      Calculated Expense (Cashbook) · Inventory unchanged
+                    </span>
+                    <span className="font-mono font-bold text-red-600 tabular-nums">
+                      {previewExpense > 0 ? `−${formatNPR(previewExpense)}` : 'Rs. 0'}
+                    </span>
+                  </div>
+                );
+              })()}
 
               <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200">
                 <button
@@ -1223,7 +1619,12 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                   </label>
                   <select
                     value={outStatus}
-                    onChange={(e) => setOutStatus(e.target.value as OutgoingDeliveryStatus)}
+                    onChange={(e) => {
+                      const nextSt = e.target.value as OutgoingDeliveryStatus;
+                      setOutStatus(nextSt);
+                      if (nextSt === 'Delivered') setOutPaymentReceived('Yes');
+                      if (nextSt === 'Returned') setOutPaymentReceived('No');
+                    }}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
                   >
                     {OUTGOING_STATUSES.map((st) => (
@@ -1260,19 +1661,11 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                   />
                 </div>
 
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Items / Description *
-                  </label>
-                  <input
-                    required
-                    type="text"
-                    value={outItems}
-                    onChange={(e) => setOutItems(e.target.value)}
-                    placeholder="e.g., Samsung A54 Back Glass + Cable"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
-                  />
-                </div>
+                <DeliveryItemsEditor
+                  items={outItems}
+                  onChange={setOutItems}
+                  placeholder="e.g., Samsung A54 Back Glass"
+                />
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -1322,6 +1715,37 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                   />
                 </div>
 
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Payment Collected (Count as Income)
+                  </label>
+                  <select
+                    value={outStatus === 'Returned' ? 'No' : outPaymentReceived}
+                    disabled={outStatus === 'Returned'}
+                    onChange={(e) => setOutPaymentReceived(e.target.value as 'Yes' | 'No')}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  >
+                    <option value="Yes">Yes — Count in Income</option>
+                    <option value="No">No — Pending Collection / Unpaid</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Payment Method
+                  </label>
+                  <select
+                    value={outPaymentMethod}
+                    onChange={(e) => setOutPaymentMethod(e.target.value as PaymentMethod)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  >
+                    {ALL_PAYMENT_METHODS.map((pm) => (
+                      <option key={pm} value={pm}>
+                        {pm}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-medium text-slate-700 mb-1">
                     Handed To (Who received it)
@@ -1348,6 +1772,30 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
                   />
                 </div>
               </div>
+
+              {(() => {
+                const itemsSum = getDeliveryItemsTotal(outItems);
+                const charge = Math.max(0, Number(outCharge) || 0);
+                const cod = Math.max(0, Number(outCod) || 0);
+                const gross =
+                  itemsSum > 0
+                    ? Math.max(cod, itemsSum + charge)
+                    : cod > 0
+                    ? cod
+                    : charge;
+                const previewIncome =
+                  outStatus === 'Returned' || outPaymentReceived === 'No' ? 0 : gross;
+                return (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+                    <span className="text-slate-600">
+                      Calculated Income (Cashbook) · Inventory unchanged
+                    </span>
+                    <span className="font-mono font-bold text-emerald-700 tabular-nums">
+                      {previewIncome > 0 ? `+${formatNPR(previewIncome)}` : 'Rs. 0'}
+                    </span>
+                  </div>
+                );
+              })()}
 
               <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200">
                 <button
