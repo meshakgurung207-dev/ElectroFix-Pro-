@@ -32,22 +32,25 @@ import {
 } from '../types';
 import {
   DEFAULT_MENU_VISIBILITY,
+  MENU_ROLE_OPTIONS,
   STANDARD_MENU_META,
   StandardMenuId,
   VISIBILITY_OPTIONS,
+  getCalendarVisibility,
   getDashboardChartVisibility,
+  getInventoryImportVisibility,
   getMenuVisibility,
 } from '../utils/menuVisibility';
 import {
   daysAgoISO,
   downloadCSV,
-  formatDateTime,
   formatNPR,
-  formatShortDate,
   getRestockDue,
   getRestockPaid,
   todayISO,
 } from '../utils/storage';
+import { adToBS, formatBSMonthLabel } from '../utils/bsCalendar';
+import { DualDate, DualDateTime } from './DualDate';
 import { DeleteRestockModal, RestockBatchItemInput, RestockLogModal } from './RestockLogModal';
 import {
   DeleteSupplierModal,
@@ -844,9 +847,7 @@ export const OwnerView: React.FC<OwnerViewProps> = ({
                   </span>
                 </div>
                 <span className="text-slate-400">·</span>
-                <span className="text-slate-600 font-medium">
-                  {activeHover.shortDate}
-                </span>
+                <DualDate iso={activeHover.iso} inline />
               </div>
             </div>
 
@@ -1013,10 +1014,22 @@ export const OwnerView: React.FC<OwnerViewProps> = ({
                     {monthlyProfitRows.map((r) => (
                       <tr key={r.month} className="hover:bg-slate-50/70">
                         <td className="px-5 py-2.5 whitespace-nowrap">
-                          <span className="font-semibold text-slate-900">{r.monthLabel}</span>
-                          <span className="ml-1.5 font-mono text-[11px] text-slate-400">
-                            {r.month}
-                          </span>
+                          {(() => {
+                            const bs = adToBS(`${r.month}-01`);
+                            return (
+                              <div className="leading-snug">
+                                <div className="font-bold text-blue-700">
+                                  {formatBSMonthLabel(bs.year, bs.month)}
+                                </div>
+                                <div className="font-bold text-slate-900">
+                                  {r.monthLabel}
+                                  <span className="ml-1.5 font-mono text-[11px] font-normal text-slate-400">
+                                    {r.month}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td className="px-4 py-2.5 text-right font-mono tabular-nums text-emerald-700 font-medium whitespace-nowrap">
                           {formatNPR(r.totalIncome)}
@@ -1085,9 +1098,9 @@ export const OwnerView: React.FC<OwnerViewProps> = ({
                       <span className="mx-1.5 text-slate-300">·</span>
                       <span className="text-slate-600">{log.detail}</span>
                     </div>
-                    <span className="font-mono text-slate-400 whitespace-nowrap">
-                      {formatDateTime(log.timestamp)}
-                    </span>
+                    <div className="text-right shrink-0">
+                      <DualDateTime iso={log.timestamp} />
+                    </div>
                   </div>
                 ))}
             </div>
@@ -1237,7 +1250,12 @@ export const OwnerView: React.FC<OwnerViewProps> = ({
                         <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums">
                           {sup.logCount} {sup.logCount === 1 ? 'log' : 'logs'} · +
                           {sup.units} units
-                          {sup.lastDate ? ` · ${formatShortDate(sup.lastDate)}` : ''}
+                          {sup.lastDate && (
+                            <>
+                              <span className="mx-1">·</span>
+                              <DualDate iso={sup.lastDate} inline />
+                            </>
+                          )}
                         </div>
                       </button>
                     </div>
@@ -1277,13 +1295,15 @@ export const OwnerView: React.FC<OwnerViewProps> = ({
                         key={log.id}
                         className="hover:bg-slate-50/70 transition-colors"
                       >
-                        <td className="px-5 py-2.5 font-mono text-slate-600 whitespace-nowrap">
-                          {formatShortDate(log.arrivalDate)}
-                          {log.editedAt && (
-                            <span className="ml-1.5 font-sans text-[11px] text-slate-400">
-                              · Edited
-                            </span>
-                          )}
+                        <td className="px-5 py-2.5 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
+                            <DualDate iso={log.arrivalDate} />
+                            {log.editedAt && (
+                              <span className="font-sans text-[11px] text-slate-400">
+                                · Edited
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="px-4 py-2.5">
                           <div className="font-medium text-slate-900">
@@ -1378,8 +1398,10 @@ export const OwnerView: React.FC<OwnerViewProps> = ({
       {/* Tab 3: Menu & Visibility */}
       {activeTab === 'menus' && (() => {
         const chartVisibility = getDashboardChartVisibility(data.settings);
-        const setMenuMode = (menuId: StandardMenuId, mode: MenuVisibilityMode, label: string) => {
-          const modeLabel = VISIBILITY_OPTIONS.find((o) => o.value === mode)?.label ?? mode;
+        const calendarVisibility = getCalendarVisibility(data.settings);
+        const importVisibility = getInventoryImportVisibility(data.settings);
+        const setMenuMode = (menuId: StandardMenuId, mode: 'all' | 'owner_only', label: string) => {
+          const modeLabel = MENU_ROLE_OPTIONS.find((o) => o.value === mode)?.label ?? mode;
           const nextMap: Partial<Record<StandardMenuId, MenuVisibilityMode>> = {
             ...(data.settings.menuVisibility || {}),
             [menuId]: mode,
@@ -1395,10 +1417,12 @@ export const OwnerView: React.FC<OwnerViewProps> = ({
             {
               menuVisibility: { ...DEFAULT_MENU_VISIBILITY },
               dashboardWeeklyChartVisibility: 'all',
+              calendarVisibility: 'all',
+              inventoryImportVisibility: 'owner_only',
             },
-            'Reset all menu & dashboard chart visibility to defaults'
+            'Reset all menu, calendar, CSV import & dashboard chart visibility to defaults'
           );
-          onToast('Menu and chart visibility reset to defaults.');
+          onToast('Menu and visibility settings reset to defaults.');
         };
 
         return (
@@ -1414,7 +1438,7 @@ export const OwnerView: React.FC<OwnerViewProps> = ({
                     </h2>
                   </div>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Choose who can see each menu in the top navigation bar and mobile drawer. The Admin Panel button always stays accessible to Admin.
+                    Set each menu to be visible to <strong>All Users</strong> or <strong>Admin Only</strong>. The Admin Panel button always stays accessible to Admin.
                   </p>
                 </div>
                 <button
@@ -1436,15 +1460,36 @@ export const OwnerView: React.FC<OwnerViewProps> = ({
                       className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/60 transition-colors"
                     >
                       <div className="min-w-0">
-                        <div className="text-sm font-semibold text-slate-900">
-                          {menu.label}
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-semibold text-slate-900">
+                            {menu.label}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold ${
+                              currentMode === 'all'
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-amber-50 text-amber-700 border border-amber-200'
+                            }`}
+                          >
+                            {currentMode === 'all' ? (
+                              <>
+                                <Eye className="w-2.5 h-2.5" />
+                                All Users
+                              </>
+                            ) : (
+                              <>
+                                <Lock className="w-2.5 h-2.5" />
+                                Admin Only
+                              </>
+                            )}
+                          </span>
                         </div>
                         <div className="text-xs text-slate-500 mt-0.5">
                           {menu.description}
                         </div>
                       </div>
                       <div className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-lg shrink-0 self-start sm:self-center">
-                        {VISIBILITY_OPTIONS.map((opt) => {
+                        {MENU_ROLE_OPTIONS.map((opt) => {
                           const active = currentMode === opt.value;
                           return (
                             <button
@@ -1455,15 +1500,15 @@ export const OwnerView: React.FC<OwnerViewProps> = ({
                                 active
                                   ? opt.value === 'all'
                                     ? 'bg-emerald-600 text-white shadow-xs font-semibold'
-                                    : opt.value === 'owner_only'
-                                    ? 'bg-amber-600 text-white shadow-xs font-semibold'
-                                    : 'bg-slate-800 text-white shadow-xs font-semibold'
+                                    : 'bg-amber-600 text-white shadow-xs font-semibold'
                                   : 'text-slate-600 hover:text-slate-900'
                               }`}
                             >
-                              {opt.value === 'all' && <Eye className="w-3 h-3" />}
-                              {opt.value === 'owner_only' && <Lock className="w-3 h-3" />}
-                              {opt.value === 'hidden' && <EyeOff className="w-3 h-3" />}
+                              {opt.value === 'all' ? (
+                                <Eye className="w-3 h-3" />
+                              ) : (
+                                <Lock className="w-3 h-3" />
+                              )}
                               {opt.label}
                             </button>
                           );
@@ -1472,6 +1517,98 @@ export const OwnerView: React.FC<OwnerViewProps> = ({
                     </div>
                   );
                 })}
+              </div>
+            </div>
+
+            {/* Inventory CSV Import Visibility */}
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-slate-900">
+                    CSV Import in Inventory &amp; Stock
+                  </div>
+                  <div className="text-xs text-slate-500 mt-0.5">
+                    Control who can see and use the <strong>Import CSV</strong> button inside Inventory &amp; Stock (for importing products, nested categories, and subcategories).
+                  </div>
+                </div>
+                <div className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-lg shrink-0 self-start sm:self-center">
+                  {MENU_ROLE_OPTIONS.map((opt) => {
+                    const active = importVisibility === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          onUpdateSettings(
+                            { inventoryImportVisibility: opt.value },
+                            `Inventory CSV Import visibility set to ${opt.label}`
+                          );
+                          onToast(`Inventory CSV Import set to ${opt.label}.`);
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                          active
+                            ? opt.value === 'all'
+                              ? 'bg-emerald-600 text-white shadow-xs font-semibold'
+                              : 'bg-amber-600 text-white shadow-xs font-semibold'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {opt.value === 'all' ? (
+                          <Eye className="w-3 h-3" />
+                        ) : (
+                          <Lock className="w-3 h-3" />
+                        )}
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Nepali & English Calendar Visibility (Admin Only) */}
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+              <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-slate-900">
+                    Nepali &amp; English Calendar (POS &amp; Live Sales)
+                  </div>
+                  <div className="text-xs text-slate-500 mt-0.5">
+                    Only Admin can change calendar visibility. Choose whether the dual BS/AD calendar in POS &amp; Live Sales is visible to all users, admin only, or hidden.
+                  </div>
+                </div>
+                <div className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-lg shrink-0 self-start sm:self-center">
+                  {VISIBILITY_OPTIONS.map((opt) => {
+                    const active = calendarVisibility === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => {
+                          onUpdateSettings(
+                            { calendarVisibility: opt.value },
+                            `Calendar visibility set to ${opt.label}`
+                          );
+                          onToast(`Calendar set to ${opt.label}.`);
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                          active
+                            ? opt.value === 'all'
+                              ? 'bg-emerald-600 text-white shadow-xs font-semibold'
+                              : opt.value === 'owner_only'
+                              ? 'bg-amber-600 text-white shadow-xs font-semibold'
+                              : 'bg-slate-800 text-white shadow-xs font-semibold'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {opt.value === 'all' && <Eye className="w-3 h-3" />}
+                        {opt.value === 'owner_only' && <Lock className="w-3 h-3" />}
+                        {opt.value === 'hidden' && <EyeOff className="w-3 h-3" />}
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
@@ -1754,9 +1891,9 @@ export const OwnerView: React.FC<OwnerViewProps> = ({
                         <span className="font-medium text-slate-900">
                           {log.action}
                         </span>
-                        <span className="font-mono text-slate-400 whitespace-nowrap">
-                          {formatDateTime(log.timestamp)}
-                        </span>
+                        <div className="shrink-0 text-right">
+                          <DualDateTime iso={log.timestamp} />
+                        </div>
                       </div>
                       <div className="text-slate-600 mt-0.5">{log.detail}</div>
                     </div>

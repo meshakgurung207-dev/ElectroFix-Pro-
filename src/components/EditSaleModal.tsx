@@ -52,8 +52,7 @@ export const EditSaleModal: React.FC<EditSaleModalProps> = ({
 
     const sums: Record<PaymentMethod, number> = {
       Cash: 0,
-      eSewa: 0,
-      Khalti: 0,
+      'Online Transfer': 0,
       'Bank/Card': 0,
     };
     const usedMethods: PaymentMethod[] = [];

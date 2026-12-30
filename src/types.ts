@@ -6,7 +6,9 @@ export type ViewId =
   | 'cashbook'
   | 'staff'
   | 'owner'
-  | 'backup';
+  | 'backup'
+  | 'contacts'
+  | 'deliveries';
 
 export type RepairStatus =
   | 'Pending'
@@ -17,7 +19,7 @@ export type RepairStatus =
 
 export type ItemType = 'Retail Product' | 'Repair Part';
 
-export type PaymentMethod = 'Cash' | 'eSewa' | 'Khalti' | 'Bank/Card';
+export type PaymentMethod = 'Cash' | 'Online Transfer' | 'Bank/Card';
 
 export type SupplierPaymentMethod = PaymentMethod | 'Due';
 
@@ -28,6 +30,25 @@ export interface Supplier {
   address?: string;
   notes?: string;
   createdAt: string;
+}
+
+export type ContactCategory = 'Customer' | 'Supplier' | 'Technician' | 'Delivery' | 'Other';
+
+export interface ContactEntry {
+  id: string;
+  name: string;
+  altName?: string;
+  category?: ContactCategory;
+  phone: string;
+  /** Legacy single alternate phone kept for backward compatibility */
+  altPhone?: string;
+  /** Unlimited alternate phone numbers */
+  altPhones?: string[];
+  address: string;
+  email?: string;
+  notes: string;
+  createdAt: string;
+  updatedAt?: string;
 }
 
 export interface Category {
@@ -261,6 +282,10 @@ export interface ShopSettings {
   menuVisibility?: Partial<Record<Exclude<ViewId, 'owner'>, MenuVisibilityMode>>;
   /** Admin-controlled visibility for the Weekly Sales & Repair Revenue chart on Live Dashboard */
   dashboardWeeklyChartVisibility?: MenuVisibilityMode;
+  /** Admin-controlled visibility for the Nepali (BS) & English (AD) Calendar across Dashboard & POS */
+  calendarVisibility?: MenuVisibilityMode;
+  /** Admin-controlled visibility for CSV Import inside Inventory & Stock (default owner_only) */
+  inventoryImportVisibility?: 'all' | 'owner_only';
 }
 
 export interface AppData {
@@ -277,6 +302,7 @@ export interface AppData {
   /** Attendance keyed by staffId -> BS date key ("2083-09-11") -> status */
   attendance: Record<string, Record<string, AttendanceStatus>>;
   customMenus: CustomMenu[];
+  contacts: ContactEntry[];
   backupLogs: BackupLog[];
   auditLogs: AuditLog[];
 }
@@ -303,3 +329,48 @@ export interface ReceiptPayload {
   changeReturned?: number;
   warrantyNotes?: string;
 }
+
+export type IncomingCondition = 'Good' | 'Damaged' | 'Partial / Missing';
+export type IncomingDeliveryStatus = 'Expected' | 'Received';
+export type OutgoingDeliveryStatus = 'Pending' | 'Out for Delivery' | 'Delivered' | 'Returned';
+
+export interface IncomingDelivery {
+  id: string;
+  dateTime: string; // ISO or YYYY-MM-DDTHH:mm
+  fromName: string;
+  fromPhone: string;
+  itemsDescription: string;
+  quantityPackages: string;
+  trackingNo?: string;
+  condition: IncomingCondition;
+  deliveryCharge?: number;
+  chargePaid: 'Yes' | 'No';
+  receivedBy: string;
+  status: IncomingDeliveryStatus;
+  notes: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface OutgoingDelivery {
+  id: string;
+  dateTime: string; // ISO or YYYY-MM-DDTHH:mm
+  toName: string;
+  toPhone: string;
+  itemsDescription: string;
+  deliveredBy: string;
+  trackingNo?: string;
+  deliveryCharge?: number;
+  codAmount?: number;
+  handedTo: string;
+  status: OutgoingDeliveryStatus;
+  notes: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface DeliveriesData {
+  incoming: IncomingDelivery[];
+  outgoing: OutgoingDelivery[];
+}
+

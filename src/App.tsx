@@ -6,9 +6,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
+  BookUser,
   CloudUpload,
   Download,
   ExternalLink,
+  Eye,
   FileText,
   LayoutDashboard,
   Lock,
@@ -18,6 +20,8 @@ import {
   Plus,
   ShieldCheck,
   ShoppingCart,
+  SlidersHorizontal,
+  Truck,
   Upload,
   Users,
   Wrench,
@@ -28,8 +32,14 @@ import {
   AttendanceStatus,
   CashbookEntry,
   Category,
+  ContactEntry,
   CustomMenu,
+  DeliveriesData,
+  IncomingDelivery,
+  IncomingDeliveryStatus,
   ItemType,
+  OutgoingDelivery,
+  OutgoingDeliveryStatus,
   PaymentMethod,
   Product,
   ReceiptPayload,
@@ -81,6 +91,11 @@ import { ReceiptModal } from './components/ReceiptModal';
 import { WhatsAppModal } from './components/WhatsAppModal';
 import { CustomMenuModal, MENU_ICONS } from './components/CustomMenuModal';
 import { CustomMenuView } from './components/CustomMenuView';
+import { MenuVisibilityModal } from './components/MenuVisibilityModal';
+import { ContactsView } from './components/ContactsView';
+import { DeliveriesView } from './components/DeliveriesView';
+import { loadDeliveriesData, saveDeliveriesData } from './utils/deliveriesStorage';
+import { ParsedContactRow, applyContactsImport } from './utils/contactsCsv';
 import { RestockBatchItemInput } from './components/RestockLogModal';
 import {
   buildCategoryMap,
@@ -90,6 +105,7 @@ import {
 } from './utils/categories';
 import {
   StandardMenuId,
+  getInventoryImportVisibility,
   getMenuVisibility,
   isVisibleForRole,
 } from './utils/menuVisibility';
@@ -107,15 +123,19 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'pos', label: 'POS & Live Sales', icon: ShoppingCart },
   { id: 'cashbook', label: 'Cashbook', icon: BookOpen },
   { id: 'staff', label: 'Staff & Salary', icon: Users },
+  { id: 'contacts', label: 'Contacts & Info', icon: BookUser },
+  { id: 'deliveries', label: 'Deliveries', icon: Truck },
   { id: 'backup', label: 'Accounts & Backup', icon: CloudUpload },
 ];
 
 export default function App() {
   const [data, setData] = useState<AppData>(() => loadAppData());
+  const [deliveries, setDeliveries] = useState<DeliveriesData>(() => loadDeliveriesData());
   const [activeView, setActiveView] = useState<string>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [customMenuModalOpen, setCustomMenuModalOpen] = useState(false);
   const [editingCustomMenu, setEditingCustomMenu] = useState<CustomMenu | null>(null);
+  const [visibilityModalOpen, setVisibilityModalOpen] = useState(false);
 
   // In-memory authenticated session (cleared on refresh/sign-out; never stored in localStorage)
   const [authSession, setAuthSession] = useState<AuthSession | null>(null);
@@ -139,6 +159,10 @@ export default function App() {
     customerName: string;
     phone: string;
     message: string;
+    nepaliMessage?: string;
+    englishMessage?: string;
+    defaultLanguage?: 'ne' | 'en';
+    preferredChannel?: 'whatsapp' | 'sms';
   }>({ open: false, customerName: '', phone: '', message: '' });
 
   // Toast
@@ -149,6 +173,10 @@ export default function App() {
   useEffect(() => {
     saveAppData(data);
   }, [data]);
+
+  useEffect(() => {
+    saveDeliveriesData(deliveries);
+  }, [deliveries]);
 
   const showToast = (message: string, kind: 'success' | 'error' = 'success') => {
     setToast({ message, kind });
@@ -512,7 +540,7 @@ export default function App() {
   const handleExportJSON = () => {
     if (!requirePermission('export:full_backup', 'export a full JSON backup')) return;
     const filename = `electrofix_backup_${todayISO()}.json`;
-    downloadJSON(filename, data);
+    downloadJSON(filename, { ...data, deliveries });
     setData((prev) => ({
       ...prev,
       backupLogs: [
@@ -544,7 +572,9 @@ export default function App() {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result)) as Partial<AppData>;
+        const parsed = JSON.parse(String(reader.result)) as Partial<AppData> & {
+          deliveries?: Partial<DeliveriesData>;
+        };
         if (!parsed || !Array.isArray(parsed.products) || !Array.isArray(parsed.repairs)) {
           throw new Error('Invalid backup structure');
         }
@@ -561,6 +591,7 @@ export default function App() {
           staff: Array.isArray(parsed.staff) ? parsed.staff : prev.staff,
           attendance: parsed.attendance && typeof parsed.attendance === 'object' ? parsed.attendance : prev.attendance,
           customMenus: Array.isArray(parsed.customMenus) ? parsed.customMenus : prev.customMenus,
+          contacts: Array.isArray(parsed.contacts) ? parsed.contacts : (prev.contacts || []),
           backupLogs: [
             {
               id: genId('bk'),
@@ -573,6 +604,12 @@ export default function App() {
           ],
           auditLogs: pushAudit(prev, 'JSON Restored', `Database restored from ${file.name}`),
         }));
+        if (parsed.deliveries && typeof parsed.deliveries === 'object') {
+          setDeliveries({
+            incoming: Array.isArray(parsed.deliveries.incoming) ? parsed.deliveries.incoming : [],
+            outgoing: Array.isArray(parsed.deliveries.outgoing) ? parsed.deliveries.outgoing : [],
+          });
+        }
         showToast('Backup restored successfully.');
       } catch {
         showToast('Invalid JSON backup file. No data was overwritten.', 'error');
@@ -695,7 +732,13 @@ export default function App() {
     updatedProducts: Product[],
     newCategories: Category[]
   ) => {
-    if (newProducts.length === 0 && updatedProducts.length === 0) return;
+    if (!ownerUnlocked && getInventoryImportVisibility(data.settings) !== 'all') {
+      showToast('Admin authorization required to import CSV.', 'error');
+      return;
+    }
+    if (newProducts.length === 0 && updatedProducts.length === 0 && newCategories.length === 0) {
+      return;
+    }
     setData((prev) => {
       const updatedMap = new Map(updatedProducts.map((p) => [p.id, p]));
       const mergedExisting = prev.products.map((p) => updatedMap.get(p.id) ?? p);
@@ -703,7 +746,7 @@ export default function App() {
       const parts: string[] = [];
       if (newProducts.length > 0) parts.push(`${newProducts.length} added`);
       if (updatedProducts.length > 0) parts.push(`${updatedProducts.length} updated`);
-      if (allowCats) parts.push(`${newCategories.length} categories created`);
+      if (allowCats) parts.push(`${newCategories.length} categories/subcategories created`);
 
       return {
         ...prev,
@@ -720,6 +763,9 @@ export default function App() {
     const summary: string[] = [];
     if (newProducts.length > 0) summary.push(`${newProducts.length} added`);
     if (updatedProducts.length > 0) summary.push(`${updatedProducts.length} updated`);
+    if (ownerUnlocked && newCategories.length > 0) {
+      summary.push(`${newCategories.length} categories created`);
+    }
     showToast(`CSV import complete: ${summary.join(', ')}.`);
   };
 
@@ -1790,12 +1836,18 @@ export default function App() {
   // --- Cashbook Handlers ---
   const handleAddCashbookEntries = (entries: CashbookEntry[]) => {
     if (entries.length === 0) return;
+    const total = entries.reduce((s, e) => s + e.amount, 0);
+    const kind = entries[0].type;
+    const desc = entries[0].description;
     setData((prev) => ({
       ...prev,
       cashbook: [...entries, ...prev.cashbook],
+      auditLogs: pushAudit(
+        prev,
+        kind === 'Expense' ? 'Expense Logged' : 'Income Logged',
+        `${entries[0].category} · ${desc} · ${formatNPR(total)}`
+      ),
     }));
-    const total = entries.reduce((s, e) => s + e.amount, 0);
-    const kind = entries[0].type;
     showToast(
       entries.length > 1
         ? `${kind} of ${formatNPR(total)} logged across ${entries.length} methods.`
@@ -2015,6 +2067,141 @@ export default function App() {
   };
 
   // --- Settings & Backup Logs ---
+  const handleSaveContact = (contact: ContactEntry, isNew: boolean) => {
+    if (!ownerUnlocked) {
+      showToast('Admin access required to add or edit contacts.', 'error');
+      return;
+    }
+    setData((prev) => ({
+      ...prev,
+      contacts: isNew
+        ? [contact, ...(prev.contacts || [])]
+        : (prev.contacts || []).map((c) => (c.id === contact.id ? contact : c)),
+      auditLogs: pushAudit(
+        prev,
+        isNew ? 'Contact Added' : 'Contact Updated',
+        `${contact.name}${contact.phone ? ` · ${contact.phone}` : ''}`
+      ),
+    }));
+    showToast(isNew ? `Contact "${contact.name}" added.` : `Contact "${contact.name}" updated.`);
+  };
+
+  const handleDeleteContact = (contactId: string) => {
+    if (!ownerUnlocked) {
+      showToast('Admin access required to delete contacts.', 'error');
+      return;
+    }
+    const target = (data.contacts || []).find((c) => c.id === contactId);
+    if (!target) return;
+    setData((prev) => ({
+      ...prev,
+      contacts: (prev.contacts || []).filter((c) => c.id !== contactId),
+      auditLogs: pushAudit(prev, 'Contact Deleted', `Removed contact "${target.name}"`),
+    }));
+    showToast(`Contact "${target.name}" removed.`);
+  };
+
+  const handleImportContacts = (rows: ParsedContactRow[], mode: 'update' | 'skip') => {
+    if (!ownerUnlocked) {
+      showToast('Admin access required to import contacts.', 'error');
+      return;
+    }
+    const result = applyContactsImport(data.contacts || [], rows, mode);
+    setData((prev) => ({
+      ...prev,
+      contacts: applyContactsImport(prev.contacts || [], rows, mode).nextContacts,
+      auditLogs: pushAudit(
+        prev,
+        'Contacts CSV Imported',
+        `Added ${result.added}, updated ${result.updated}, skipped ${result.skipped}`
+      ),
+    }));
+    showToast(
+      `Contacts imported: ${result.added} added${result.updated ? `, ${result.updated} updated` : ''}${result.skipped ? `, ${result.skipped} skipped` : ''}.`
+    );
+  };
+
+  // --- Standalone Deliveries Logbook Handlers (strictly isolated from Inventory, Repairs, POS & Cashbook) ---
+  const handleSaveIncomingDelivery = (record: IncomingDelivery, isNew: boolean) => {
+    if (!isNew && !ownerUnlocked) {
+      showToast('Admin / Owner mode required to edit delivery records.', 'error');
+      return;
+    }
+    setDeliveries((prev) => ({
+      ...prev,
+      incoming: isNew
+        ? [record, ...prev.incoming]
+        : prev.incoming.map((d) => (d.id === record.id ? record : d)),
+    }));
+    showToast(
+      isNew
+        ? `Incoming delivery from "${record.fromName}" logged.`
+        : `Incoming delivery from "${record.fromName}" updated.`
+    );
+  };
+
+  const handleUpdateIncomingStatus = (id: string, status: IncomingDeliveryStatus) => {
+    setDeliveries((prev) => ({
+      ...prev,
+      incoming: prev.incoming.map((d) =>
+        d.id === id ? { ...d, status, updatedAt: new Date().toISOString() } : d
+      ),
+    }));
+    showToast(`Incoming delivery marked ${status}.`);
+  };
+
+  const handleDeleteIncomingDelivery = (id: string) => {
+    if (!ownerUnlocked) {
+      showToast('Admin / Owner mode required to delete delivery records.', 'error');
+      return;
+    }
+    setDeliveries((prev) => ({
+      ...prev,
+      incoming: prev.incoming.filter((d) => d.id !== id),
+    }));
+    showToast('Incoming delivery deleted.');
+  };
+
+  const handleSaveOutgoingDelivery = (record: OutgoingDelivery, isNew: boolean) => {
+    if (!isNew && !ownerUnlocked) {
+      showToast('Admin / Owner mode required to edit delivery records.', 'error');
+      return;
+    }
+    setDeliveries((prev) => ({
+      ...prev,
+      outgoing: isNew
+        ? [record, ...prev.outgoing]
+        : prev.outgoing.map((d) => (d.id === record.id ? record : d)),
+    }));
+    showToast(
+      isNew
+        ? `Outgoing delivery to "${record.toName}" logged.`
+        : `Outgoing delivery to "${record.toName}" updated.`
+    );
+  };
+
+  const handleUpdateOutgoingStatus = (id: string, status: OutgoingDeliveryStatus) => {
+    setDeliveries((prev) => ({
+      ...prev,
+      outgoing: prev.outgoing.map((d) =>
+        d.id === id ? { ...d, status, updatedAt: new Date().toISOString() } : d
+      ),
+    }));
+    showToast(`Outgoing delivery marked ${status}.`);
+  };
+
+  const handleDeleteOutgoingDelivery = (id: string) => {
+    if (!ownerUnlocked) {
+      showToast('Admin / Owner mode required to delete delivery records.', 'error');
+      return;
+    }
+    setDeliveries((prev) => ({
+      ...prev,
+      outgoing: prev.outgoing.filter((d) => d.id !== id),
+    }));
+    showToast('Outgoing delivery deleted.');
+  };
+
   const handleUpdateSettings = (patch: Partial<ShopSettings>, auditNote?: string) => {
     if (!requirePermission('manage:settings', 'update shop settings')) return;
     // Do not allow raw ownerPin edits via generic settings update
@@ -2079,6 +2266,9 @@ export default function App() {
   const cartItemCount = cart.reduce((sum, i) => sum + i.qty, 0);
   const pendingRepairsCount = data.repairs.filter((r) => r.status !== 'Delivered').length;
   const lowStockCount = data.products.filter((p) => p.stock <= p.lowStockThreshold).length;
+  const deliveriesPendingCount =
+    deliveries.incoming.filter((d) => d.status !== 'Received').length +
+    deliveries.outgoing.filter((d) => d.status === 'Pending' || d.status === 'Out for Delivery').length;
   // Filter standard navigation items using Admin-configured visibility
   const visibleNavItems = NAV_ITEMS.filter((item) =>
     isVisibleForRole(
@@ -2183,6 +2373,8 @@ export default function App() {
               ? lowStockCount
               : item.id === 'pos'
               ? cartItemCount
+              : item.id === 'deliveries'
+              ? deliveriesPendingCount
               : 0;
 
           return (
@@ -2203,19 +2395,30 @@ export default function App() {
                 <Icon className="w-4 h-4 shrink-0" />
                 <span className="truncate">{item.label}</span>
               </span>
-              {count > 0 && (
-                <span
-                  className={`font-mono text-xs tabular-nums ${
-                    isActive
-                      ? 'text-blue-100'
-                      : item.id === 'inventory'
-                      ? 'text-amber-400'
-                      : 'text-slate-400'
-                  }`}
-                >
-                  {count}
-                </span>
-              )}
+              <span className="flex items-center gap-1.5 shrink-0">
+                {ownerUnlocked &&
+                  getMenuVisibility(data.settings, item.id as StandardMenuId) === 'owner_only' && (
+                    <span
+                      title="Admin Only"
+                      className={`inline-flex items-center ${isActive ? 'text-amber-200' : 'text-amber-400'}`}
+                    >
+                      <Lock className="w-3 h-3" />
+                    </span>
+                  )}
+                {count > 0 && (
+                  <span
+                    className={`font-mono text-xs tabular-nums ${
+                      isActive
+                        ? 'text-blue-100'
+                        : item.id === 'inventory'
+                        ? 'text-amber-400'
+                        : 'text-slate-400'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                )}
+              </span>
             </button>
           );
         })}
@@ -2263,9 +2466,20 @@ export default function App() {
           </div>
         )}
 
-        {/* Owner Add Menu Button */}
+        {/* Owner Menu Controls */}
         {ownerUnlocked && (
-          <div className="pt-3 px-1">
+          <div className="pt-3 px-1 space-y-2">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setVisibilityModalOpen(true);
+              }}
+              className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-amber-200 bg-amber-950/60 hover:bg-amber-900/70 border border-amber-700/50 rounded-lg transition-colors"
+            >
+              <Eye className="w-4 h-4" />
+              <span>Menu Visibility</span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -2474,6 +2688,7 @@ export default function App() {
             {visibleNavItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeView === item.id;
+              const menuMode = getMenuVisibility(data.settings, item.id as StandardMenuId);
               const count =
                 item.id === 'repairs'
                   ? pendingRepairsCount
@@ -2481,6 +2696,8 @@ export default function App() {
                   ? lowStockCount
                   : item.id === 'pos'
                   ? cartItemCount
+                  : item.id === 'deliveries'
+                  ? deliveriesPendingCount
                   : 0;
 
               return (
@@ -2488,6 +2705,11 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveView(item.id)}
+                  title={
+                    ownerUnlocked
+                      ? `${item.label} — Visible to: ${menuMode === 'all' ? 'All Users' : 'Admin Only'}`
+                      : item.label
+                  }
                   className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                     isActive
                       ? 'bg-blue-700 text-white shadow-xs font-semibold'
@@ -2496,6 +2718,13 @@ export default function App() {
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span>{item.label}</span>
+                  {ownerUnlocked && menuMode === 'owner_only' && (
+                    <Lock
+                      className={`w-3 h-3 shrink-0 ${
+                        isActive ? 'text-amber-200' : 'text-amber-600'
+                      }`}
+                    />
+                  )}
                   {count > 0 && (
                     <span
                       className={`font-mono text-[10px] px-1.5 py-0.2 rounded-full tabular-nums ${
@@ -2536,33 +2765,51 @@ export default function App() {
                       ? 'bg-blue-700 text-white border-blue-700 shadow-xs font-semibold'
                       : 'text-slate-700 bg-slate-50/70 border-slate-200/80 hover:bg-slate-100 hover:text-slate-900'
                   }`}
-                  title={`${m.label} (${m.type === 'custom_page' ? 'Page' : m.type === 'external_link' ? 'Web Link' : 'Shortcut'})`}
+                  title={`${m.label} (${m.type === 'custom_page' ? 'Page' : m.type === 'external_link' ? 'Web Link' : 'Shortcut'})${ownerUnlocked ? ` — Visible to: ${m.visibleTo === 'all' ? 'All Users' : 'Admin Only'}` : ''}`}
                 >
                   <IconComp className="w-3.5 h-3.5 shrink-0" />
                   <span>{m.label}</span>
+                  {ownerUnlocked && m.visibleTo === 'owner_only' && (
+                    <Lock
+                      className={`w-3 h-3 shrink-0 ${
+                        isActive ? 'text-amber-200' : 'text-amber-600'
+                      }`}
+                    />
+                  )}
                   {m.type === 'external_link' && (
                     <ExternalLink className="w-3 h-3 opacity-60 ml-0.5" />
                   )}
                 </button>
               );
             })}
+          </div>
 
-            {/* Owner: Add Menu Button Directly on Horizontal Navigation */}
-            {ownerUnlocked && (
+          {/* Admin Quick Controls: Menu Visibility & Add Custom Menu */}
+          {ownerUnlocked && (
+            <div className="flex items-center gap-1.5 shrink-0 pl-2 border-l border-slate-200">
+              <button
+                type="button"
+                onClick={() => setVisibilityModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition-colors whitespace-nowrap shrink-0"
+                title="View and change which menus are visible to All Users or Admin Only"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Visibility</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {
                   setEditingCustomMenu(null);
                   setCustomMenuModalOpen(true);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 transition-colors whitespace-nowrap shrink-0"
                 title="Add custom menu, guidelines page, or external web link"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>+ Add Menu</span>
+                <span className="hidden md:inline">Add Menu</span>
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       </nav>
 
@@ -2613,8 +2860,17 @@ export default function App() {
               onUpdateStatus={handleUpdateRepairStatus}
               onDeleteTicket={handleDeleteTicket}
               onPrintReceipt={setReceipt}
-              onWhatsApp={(customerName, phone, message) =>
-                setWaState({ open: true, customerName, phone, message })
+              onWhatsApp={(customerName, phone, message, options) =>
+                setWaState({
+                  open: true,
+                  customerName,
+                  phone,
+                  message,
+                  nepaliMessage: options?.nepaliMessage,
+                  englishMessage: options?.englishMessage,
+                  defaultLanguage: options?.defaultLanguage,
+                  preferredChannel: options?.preferredChannel,
+                })
               }
               onSendToPos={(ticket) => {
                 setPendingRepairForPos(ticket);
@@ -2667,6 +2923,7 @@ export default function App() {
               onRecordExport={(detail) => handleLogBackup('CSV Export', detail, 'Success')}
               pendingRepairForPos={pendingRepairForPos}
               onClearPendingRepair={() => setPendingRepairForPos(null)}
+              onAddCashbookEntries={handleAddCashbookEntries}
             />
           )}
 
@@ -2742,6 +2999,62 @@ export default function App() {
                 </button>
               </div>
             )
+          )}
+
+          {activeView === 'contacts' && (
+            <ContactsView
+              contacts={data.contacts || []}
+              shopName={data.settings.shopName || 'Rana Mobile Center'}
+              shopPhone={data.settings.phone || '9848175144'}
+              shopAddress={data.settings.address || 'Kohalpur-11, Banke'}
+              ownerUnlocked={ownerUnlocked}
+              onSaveContact={handleSaveContact}
+              onDeleteContact={handleDeleteContact}
+              onImportContacts={handleImportContacts}
+              onNotify={(customerName, phone, message, options) =>
+                setWaState({
+                  open: true,
+                  customerName,
+                  phone,
+                  message,
+                  nepaliMessage: options?.nepaliMessage,
+                  englishMessage: options?.englishMessage,
+                  defaultLanguage: options?.defaultLanguage,
+                  preferredChannel: options?.preferredChannel,
+                })
+              }
+              onToast={showToast}
+            />
+          )}
+
+          {activeView === 'deliveries' && (
+            <DeliveriesView
+              deliveries={deliveries}
+              shopName={data.settings.shopName || 'Rana Mobile Center'}
+              shopAddress={data.settings.address || 'Kohalpur-11, Banke'}
+              shopPhone={data.settings.phone || '9848175144'}
+              ownerUnlocked={ownerUnlocked}
+              onSaveIncoming={handleSaveIncomingDelivery}
+              onUpdateIncomingStatus={handleUpdateIncomingStatus}
+              onDeleteIncoming={handleDeleteIncomingDelivery}
+              onSaveOutgoing={handleSaveOutgoingDelivery}
+              onUpdateOutgoingStatus={handleUpdateOutgoingStatus}
+              onDeleteOutgoing={handleDeleteOutgoingDelivery}
+              onNotify={(customerName, phone, message, options) =>
+                setWaState({
+                  open: true,
+                  customerName,
+                  phone,
+                  message,
+                  nepaliMessage: options?.nepaliMessage,
+                  englishMessage: options?.englishMessage,
+                  defaultLanguage: options?.defaultLanguage,
+                  preferredChannel: options?.preferredChannel,
+                })
+              }
+              onRequestUnlock={() => setPinModalOpen(true)}
+              onToast={showToast}
+            />
           )}
 
           {activeView === 'backup' && (
@@ -2820,6 +3133,20 @@ export default function App() {
         customerName={waState.customerName}
         customerPhone={waState.phone}
         initialMessage={waState.message}
+        nepaliMessage={waState.nepaliMessage}
+        englishMessage={waState.englishMessage}
+        defaultLanguage={waState.defaultLanguage}
+        preferredChannel={waState.preferredChannel}
+      />
+
+      <MenuVisibilityModal
+        open={visibilityModalOpen}
+        onClose={() => setVisibilityModalOpen(false)}
+        settings={data.settings}
+        customMenus={customMenus}
+        onUpdateSettings={handleUpdateSettings}
+        onToggleCustomMenuVisibility={handleToggleCustomMenuVisibility}
+        onToast={showToast}
       />
 
       {/* Toast Feedback */}

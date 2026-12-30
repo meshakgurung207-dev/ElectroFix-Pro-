@@ -19,6 +19,7 @@ import {
   getDashboardChartVisibility,
   isVisibleForRole,
 } from '../utils/menuVisibility';
+import { DualDate } from './DualDate';
 
 interface WeeklyRevenueChartProps {
   data: AppData;
@@ -85,8 +86,8 @@ const ChartTooltip: React.FC<CustomTooltipProps> = ({ active, payload }) => {
   const point = payload[0].payload;
   return (
     <div className="bg-white border border-slate-200 rounded-lg shadow-lg px-3.5 py-2.5 text-xs min-w-[180px]">
-      <div className="font-semibold text-slate-900 mb-1.5 flex items-center justify-between gap-3">
-        <span>{point.shortDate}</span>
+      <div className="mb-1.5 flex items-start justify-between gap-3">
+        <DualDate iso={point.iso} />
         {point.isToday && (
           <span className="text-[10px] font-semibold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
             Today

@@ -123,8 +123,7 @@ export const RestockLogModal: React.FC<RestockLogModalProps> = ({
         setPaidNow(editingLog.totalCost);
         setPaidNowMethod(
           resolvedMethod === 'Cash' ||
-            resolvedMethod === 'eSewa' ||
-            resolvedMethod === 'Khalti' ||
+            resolvedMethod === 'Online Transfer' ||
             resolvedMethod === 'Bank/Card'
             ? resolvedMethod
             : 'Cash'
@@ -537,8 +536,7 @@ export const RestockLogModal: React.FC<RestockLogModalProps> = ({
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
               >
                 <option value="Cash">Cash</option>
-                <option value="eSewa">eSewa</option>
-                <option value="Khalti">Khalti</option>
+                <option value="Online Transfer">Online Transfer</option>
                 <option value="Bank/Card">Bank/Card</option>
                 <option value="Due">Due (Pay Later)</option>
               </select>
@@ -571,8 +569,7 @@ export const RestockLogModal: React.FC<RestockLogModalProps> = ({
                     className="w-full px-2.5 py-1.5 text-sm bg-white border border-amber-300 rounded-lg disabled:opacity-50"
                   >
                     <option value="Cash">Cash</option>
-                    <option value="eSewa">eSewa</option>
-                    <option value="Khalti">Khalti</option>
+                    <option value="Online Transfer">Online Transfer</option>
                     <option value="Bank/Card">Bank/Card</option>
                   </select>
                 </div>

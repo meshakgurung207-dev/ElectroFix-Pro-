@@ -3,6 +3,7 @@ import {
   Ban,
   Banknote,
   Calculator,
+  Calendar,
   CornerDownRight,
   Download,
   Minus,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import {
   AppData,
+  CashbookEntry,
   Category,
   PaymentMethod,
   ReceiptPayload,
@@ -43,6 +45,10 @@ import {
 } from './SplitPaymentInput';
 import { EditSaleModal } from './EditSaleModal';
 import { AmountInput } from './AmountInput';
+import { adToBS, formatBSDate } from '../utils/bsCalendar';
+import { DualCalendarWidget, formatDualDateSummary } from './DualCalendarWidget';
+import { DualDate } from './DualDate';
+import { getCalendarVisibility, isVisibleForRole } from '../utils/menuVisibility';
 
 interface PosViewProps {
   data: AppData;
@@ -61,6 +67,7 @@ interface PosViewProps {
   onRecordExport: (detail: string) => void;
   pendingRepairForPos?: RepairTicket | null;
   onClearPendingRepair?: () => void;
+  onAddCashbookEntries?: (entries: CashbookEntry[]) => void;
 }
 
 export const PosView: React.FC<PosViewProps> = ({
@@ -77,8 +84,10 @@ export const PosView: React.FC<PosViewProps> = ({
   onRecordExport,
   pendingRepairForPos,
   onClearPendingRepair,
+  onAddCashbookEntries,
 }) => {
   const [subTab, setSubTab] = useState<'checkout' | 'history'>('checkout');
+  const [panelMode, setPanelMode] = useState<'bill' | 'expense'>('bill');
   const [catalogSearch, setCatalogSearch] = useState('');
   const [catalogFilter, setCatalogFilter] = useState<'all' | 'retail' | 'repairs'>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
@@ -96,20 +105,91 @@ export const PosView: React.FC<PosViewProps> = ({
   const [lastCompletedSale, setLastCompletedSale] = useState<Sale | null>(null);
   const directAmountInputRef = useRef<HTMLInputElement | null>(null);
 
+  // Quick expense logging state (synced to Cashbook)
+  const [expenseDate, setExpenseDate] = useState<string>(todayISO());
+  const [expenseAmount, setExpenseAmount] = useState<number>(0);
+  const [expenseDescription, setExpenseDescription] = useState<string>('');
+  const [expenseMethods, setExpenseMethods] = useState<PaymentMethod[]>(['Cash']);
+  const [expenseSplits, setExpenseSplits] = useState<PaymentSplitMap>(() => createEmptySplits());
+  const [expenseError, setExpenseError] = useState<string>('');
+  const [lastLoggedExpense, setLastLoggedExpense] = useState<{
+    amount: number;
+    description: string;
+    methodSummary: string;
+  } | null>(null);
+
   const focusQuickPriceInput = (prefillName?: string) => {
     if (prefillName !== undefined) {
       setDescription(prefillName);
     }
     setSubTab('checkout');
+    setPanelMode('bill');
     window.setTimeout(() => {
       directAmountInputRef.current?.focus();
       directAmountInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }, 60);
   };
 
+  const todayExpenses = useMemo(() => {
+    const today = todayISO();
+    return [...data.cashbook]
+      .filter((c) => c.type === 'Expense' && c.date === today)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [data.cashbook]);
+
+  const handleSaveExpense = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onAddCashbookEntries) return;
+    const activeSplits = getActiveSplits(expenseMethods, expenseSplits, expenseAmount > 0 ? expenseAmount : undefined);
+    const totalFromSplits = sumSplits(activeSplits);
+    const effectiveAmount = expenseAmount > 0 ? expenseAmount : totalFromSplits;
+    if (effectiveAmount <= 0) {
+      setExpenseError('Enter an expense amount greater than 0.');
+      return;
+    }
+    if (activeSplits.length > 1 && totalFromSplits !== expenseAmount && expenseAmount > 0) {
+      setExpenseError(`Split payment amounts (${formatNPR(totalFromSplits)}) must match expense amount (${formatNPR(expenseAmount)}).`);
+      return;
+    }
+    const entriesSplits =
+      activeSplits.length > 0 && totalFromSplits > 0
+        ? activeSplits
+        : [{ method: expenseMethods[0] ?? 'Cash', amount: effectiveAmount }];
+    const nowIso = new Date().toISOString();
+    const baseDesc = expenseDescription.trim() || 'Quick Expense';
+    const entries: CashbookEntry[] = entriesSplits.map((sp) => ({
+      id: genId('cb'),
+      date: expenseDate || todayISO(),
+      createdAt: nowIso,
+      type: 'Expense',
+      category: 'Other Expense',
+      description: entriesSplits.length > 1 ? `${baseDesc} (${sp.method})` : baseDesc,
+      amount: sp.amount,
+      method: sp.method,
+      refType: 'manual',
+    }));
+    onAddCashbookEntries(entries);
+    setLastLoggedExpense({
+      amount: effectiveAmount,
+      description: baseDesc,
+      methodSummary: entriesSplits.map((sp) => `${sp.method} ${formatNPR(sp.amount)}`).join(' + '),
+    });
+    setExpenseAmount(0);
+    setExpenseDescription('');
+    setExpenseMethods(['Cash']);
+    setExpenseSplits(createEmptySplits());
+    setExpenseError('');
+  };
+
   // History state
   const [historySearch, setHistorySearch] = useState('');
   const [historyCategoryFilter, setHistoryCategoryFilter] = useState<string>('All');
+  const [historyDateFilter, setHistoryDateFilter] = useState<string>('');
+  const [showCalendar, setShowCalendar] = useState(false);
+  const canViewCalendar = isVisibleForRole(
+    getCalendarVisibility(data.settings),
+    ownerUnlocked
+  );
   const [dueOnly, setDueOnly] = useState(false);
   const [showChangeCalc, setShowChangeCalc] = useState(false);
   const [calcBillInput, setCalcBillInput] = useState('');
@@ -422,10 +502,17 @@ export const PosView: React.FC<PosViewProps> = ({
       });
   }, [data.products, catalogSearch, catalogFilter, categoryFilter, subCategoryFilter, categoryMap, subCategoriesByParent]);
 
+  const saleDates = useMemo(
+    () => new Set(data.sales.filter((s) => !s.voided).map((s) => s.date)),
+    [data.sales]
+  );
+  const todayDual = useMemo(() => formatDualDateSummary(todayISO()), []);
+
   const filteredSales = useMemo(() => {
     const q = historySearch.trim().toLowerCase();
     return [...data.sales]
       .filter((s) => (dueOnly ? !s.voided && s.dueAmount > 0 : true))
+      .filter((s) => (historyDateFilter ? s.date === historyDateFilter : true))
       .filter((s) => {
         if (historyCategoryFilter === 'All') return true;
         return s.items.some((item) => {
@@ -453,7 +540,7 @@ export const PosView: React.FC<PosViewProps> = ({
         );
       })
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }, [data.sales, historySearch, historyCategoryFilter, dueOnly, productById, categoryMap, subCategoriesByParent]);
+  }, [data.sales, historySearch, historyCategoryFilter, historyDateFilter, dueOnly, productById, categoryMap, subCategoriesByParent]);
 
   const totalOutstandingDue = useMemo(
     () => data.sales.filter((s) => !s.voided).reduce((s, x) => s + x.dueAmount, 0),
@@ -461,10 +548,11 @@ export const PosView: React.FC<PosViewProps> = ({
   );
 
   const handleExportCSV = () => {
-    const headers = ['Invoice', 'Date', 'Customer', 'Phone', 'Description', 'Payment Method', 'Total (NPR)', 'Paid (NPR)', 'Due (NPR)', 'Cash Given (NPR)', 'Change Returned (NPR)', 'Status', 'Items'];
+    const headers = ['Invoice', 'Date (AD)', 'Date (BS)', 'Customer', 'Phone', 'Description', 'Payment Method', 'Total (NPR)', 'Paid (NPR)', 'Due (NPR)', 'Cash Given (NPR)', 'Change Returned (NPR)', 'Status', 'Items'];
     const rows = filteredSales.map((s) => [
       s.invoiceNo,
       s.date,
+      formatBSDate(adToBS(s.date)),
       s.customerName,
       s.customerPhone,
       s.description || '',
@@ -507,15 +595,21 @@ export const PosView: React.FC<PosViewProps> = ({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">POS & Live Sales</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Cash, eSewa, Khalti & Bank/Card · Udhar due balance:{' '}
-            <span className="font-mono font-semibold text-amber-700 tabular-nums">
-              {formatNPR(totalOutstandingDue)}
-            </span>
-          </p>
+          <div className="mt-1.5 flex flex-wrap items-end gap-x-4 gap-y-1">
+            <div className="text-sm font-bold leading-snug">
+              <div className="text-blue-700">{todayDual.bs}</div>
+              <div className="text-slate-900">{todayDual.ad}</div>
+            </div>
+            <div className="text-xs text-slate-500 pb-0.5">
+              Udhar due:{' '}
+              <span className="font-mono font-semibold text-amber-700 tabular-nums">
+                {formatNPR(totalOutstandingDue)}
+              </span>
+            </div>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
             <button
               type="button"
@@ -537,6 +631,21 @@ export const PosView: React.FC<PosViewProps> = ({
             </button>
           </div>
 
+          {canViewCalendar && (
+            <button
+              type="button"
+              onClick={() => setShowCalendar((v) => !v)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border rounded-lg whitespace-nowrap transition-colors ${
+                showCalendar || historyDateFilter
+                  ? 'text-blue-800 bg-blue-50 border-blue-200 hover:bg-blue-100'
+                  : 'text-slate-700 bg-white border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              <Calendar className="w-3.5 h-3.5" />
+              {historyDateFilter ? formatBSDate(adToBS(historyDateFilter)) : 'Calendar (BS/AD)'}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleExportCSV}
@@ -547,6 +656,42 @@ export const PosView: React.FC<PosViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Expandable Dual Nepali (BS) & English (AD) Calendar (visibility controlled by Admin) */}
+      {canViewCalendar && showCalendar && (
+        <DualCalendarWidget
+          selectedDate={historyDateFilter}
+          eventDates={saleDates}
+          onSelectDate={(iso) => {
+            setHistoryDateFilter(iso);
+            if (iso) setSubTab('history');
+          }}
+          onClose={() => setShowCalendar(false)}
+          title="POS & Live Sales — Nepali (BS) & English (AD) Calendar"
+        />
+      )}
+
+      {historyDateFilter && subTab === 'history' && (
+        <div className="px-4 py-2.5 bg-emerald-50 border border-emerald-200 rounded-lg flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+            <div>
+              Showing sales for{' '}
+              <strong className="text-blue-800">{formatBSDate(adToBS(historyDateFilter))}</strong>{' '}
+              <strong className="text-slate-900">{formatShortDate(historyDateFilter)}</strong>
+            </div>
+            <span className="text-emerald-700">
+              ({filteredSales.length} {filteredSales.length === 1 ? 'invoice' : 'invoices'})
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setHistoryDateFilter('')}
+            className="font-semibold text-emerald-800 hover:underline"
+          >
+            Show all dates
+          </button>
+        </div>
+      )}
 
       {subTab === 'checkout' ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start lg:h-[calc(100vh-15.5rem)] lg:min-h-[460px]">
@@ -799,27 +944,197 @@ export const PosView: React.FC<PosViewProps> = ({
             </div>
           </div>
 
-          {/* Right: Cart & Payment Terminal (scrolls independently) */}
+          {/* Right: Cart & Payment Terminal / Quick Expense Writer (scrolls independently) */}
           <form
-            onSubmit={handleCheckout}
+            onSubmit={panelMode === 'expense' ? handleSaveExpense : handleCheckout}
             className="lg:col-span-5 flex flex-col bg-white border border-slate-200 rounded-xl overflow-hidden lg:h-full lg:min-h-0"
           >
-            <div className="shrink-0 px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-white">
-              <h2 className="text-sm font-semibold text-slate-900">Current Bill</h2>
-              {cart.length > 0 && (
+            <div className="shrink-0 px-5 py-3 border-b border-slate-200 flex items-center justify-between gap-2 bg-white">
+              <div className="flex items-center gap-1 p-0.5 bg-slate-100 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setPanelMode('bill')}
+                  className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                    panelMode === 'bill'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Current Bill{cart.length > 0 ? ` (${cart.length})` : ''}
+                </button>
+                {onAddCashbookEntries && (
+                  <button
+                    type="button"
+                    onClick={() => setPanelMode('expense')}
+                    className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                      panelMode === 'expense'
+                        ? 'bg-rose-600 text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Expense
+                  </button>
+                )}
+              </div>
+              {panelMode === 'bill' && cart.length > 0 && (
                 <button
                   type="button"
                   onClick={() => {
                     setCart([]);
                     setSplitAmounts(createEmptySplits());
                   }}
-                  className="text-xs text-red-600 hover:underline"
+                  className="text-xs text-red-600 hover:underline whitespace-nowrap"
                 >
                   Clear cart
                 </button>
               )}
+              {panelMode === 'expense' && todayExpenses.length > 0 && (
+                <span className="text-[11px] font-mono text-rose-700 font-medium whitespace-nowrap">
+                  Today: {formatNPR(todayExpenses.reduce((s, e) => s + e.amount, 0))}
+                </span>
+              )}
             </div>
 
+            {panelMode === 'expense' ? (
+              <>
+                <div className="lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:min-h-0 p-5 space-y-4">
+                  {lastLoggedExpense && (
+                    <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-lg flex items-start justify-between gap-2">
+                      <div className="text-xs text-rose-900 space-y-0.5">
+                        <div className="font-semibold">
+                          Expense Saved to Cashbook ·{' '}
+                          <span className="font-mono">{formatNPR(lastLoggedExpense.amount)}</span>
+                        </div>
+                        <div className="text-rose-800">
+                          {lastLoggedExpense.description}
+                        </div>
+                        <div className="text-[11px] font-mono text-rose-700">
+                          {lastLoggedExpense.methodSummary}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setLastLoggedExpense(null)}
+                        aria-label="Dismiss saved expense notice"
+                        className="p-1 text-rose-700 hover:bg-rose-100 rounded"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Date (AD &amp; BS)
+                    </label>
+                    <input
+                      type="date"
+                      value={expenseDate}
+                      onChange={(e) => setExpenseDate(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-500"
+                    />
+                    {expenseDate && (
+                      <div className="mt-1.5 flex flex-col leading-tight text-xs font-bold">
+                        <span className="text-blue-700">{formatBSDate(adToBS(expenseDate))}</span>
+                        <span className="text-slate-900">{formatShortDate(expenseDate)}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Expense Amount (Rs.)
+                    </label>
+                    <div className="relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono text-slate-400">
+                        Rs.
+                      </span>
+                      <AmountInput
+                        value={expenseAmount}
+                        onValueChange={(val) => {
+                          setExpenseAmount(val);
+                          if (expenseError) setExpenseError('');
+                        }}
+                        placeholder="Enter amount (e.g. 250)"
+                        className="w-full pl-9 pr-3 py-2 text-sm font-mono font-semibold border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Description / Note
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={expenseDescription}
+                      onChange={(e) => setExpenseDescription(e.target.value)}
+                      placeholder="e.g., Tea & snacks, courier charge, tape, electricity..."
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg resize-none focus:outline-none focus:ring-2 focus:ring-rose-500"
+                    />
+                  </div>
+
+                  <SplitPaymentInput
+                    selectedMethods={expenseMethods}
+                    onChangeSelected={(m) => {
+                      setExpenseMethods(m);
+                      if (expenseError) setExpenseError('');
+                    }}
+                    amounts={expenseSplits}
+                    onChangeAmounts={(a) => {
+                      setExpenseSplits(a);
+                      if (expenseError) setExpenseError('');
+                    }}
+                    targetTotal={expenseAmount > 0 ? expenseAmount : undefined}
+                    label="Paid From"
+                  />
+
+                  <div className="border-t border-slate-200 pt-3.5 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-slate-700">Today's Expenses</span>
+                      <span className="font-mono text-slate-500">{todayExpenses.length} entries</span>
+                    </div>
+                    {todayExpenses.length === 0 ? (
+                      <div className="py-4 text-center text-xs text-slate-400 bg-slate-50 rounded-lg border border-dashed border-slate-200">
+                        No expenses logged today yet.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-slate-100 border border-slate-200 rounded-lg overflow-hidden">
+                        {todayExpenses.slice(0, 6).map((exp) => (
+                          <div key={exp.id} className="px-3 py-2 flex items-center justify-between gap-2 text-xs bg-white">
+                            <div className="min-w-0">
+                              <div className="font-medium text-slate-800 truncate">{exp.description}</div>
+                              <div className="text-[11px] text-slate-500">
+                                {exp.category} · {exp.method}
+                              </div>
+                            </div>
+                            <div className="font-mono font-semibold text-rose-600 tabular-nums shrink-0">
+                              −{formatNPR(exp.amount)}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="shrink-0 border-t border-slate-200 bg-white px-5 py-3 space-y-2">
+                  {expenseError && (
+                    <p className="text-xs text-red-600 font-medium">{expenseError}</p>
+                  )}
+                  <button
+                    type="submit"
+                    className="w-full py-2.5 px-4 text-sm font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg transition-colors"
+                  >
+                    Save Expense{expenseAmount > 0 ? ` (${formatNPR(expenseAmount)})` : ''}
+                  </button>
+                  <p className="text-[11px] text-slate-500 text-center">
+                    Expenses are saved directly to the Cashbook ledger.
+                  </p>
+                </div>
+              </>
+            ) : (
+            <>
             <div className="lg:flex-1 lg:overflow-y-auto lg:overscroll-contain lg:min-h-0 p-5 space-y-4">
               {/* Optional Print Receipt banner after sale completion */}
               {lastCompletedSale && (
@@ -1025,7 +1340,7 @@ export const PosView: React.FC<PosViewProps> = ({
                 amounts={splitAmounts}
                 onChangeAmounts={setSplitAmounts}
                 targetTotal={total}
-                label="Payment Method & Cash Given"
+                label="Payment Method"
                 enableCashChange
               />
 
@@ -1108,6 +1423,8 @@ export const PosView: React.FC<PosViewProps> = ({
                 Printing a receipt is optional — you can print now or anytime from Live Sales.
               </p>
             </div>
+            </>
+            )}
           </form>
         </div>
       ) : (
@@ -1309,10 +1626,15 @@ export const PosView: React.FC<PosViewProps> = ({
                           <div className={`font-mono font-semibold ${s.voided ? 'line-through text-slate-500' : 'text-slate-900'}`}>
                             {s.invoiceNo}
                           </div>
-                          <div className="text-xs text-slate-500">
-                            {formatShortDate(s.date)}
-                            {s.voided && <span className="ml-1.5 text-red-600 font-semibold">· Voided</span>}
-                            {s.editedAt && !s.voided && <span className="ml-1.5 text-slate-400">· Edited</span>}
+                          <div className="text-xs space-y-0.5 mt-0.5">
+                            <div className="font-bold text-blue-700 whitespace-nowrap">
+                              {formatBSDate(adToBS(s.date))}
+                            </div>
+                            <div className="font-bold text-slate-800 whitespace-nowrap">
+                              {formatShortDate(s.date)}
+                              {s.voided && <span className="ml-1.5 text-red-600 font-semibold">· Voided</span>}
+                              {s.editedAt && !s.voided && <span className="ml-1.5 text-slate-400 font-normal">· Edited</span>}
+                            </div>
                           </div>
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
@@ -1605,9 +1927,12 @@ export const PosView: React.FC<PosViewProps> = ({
                 <div>
                   Customer: <strong className="text-slate-900">{deleteTarget.customerName}</strong>
                 </div>
-                <div>
-                  Date: <span className="font-mono">{formatShortDate(deleteTarget.date)}</span> · Total:{' '}
-                  <strong className="font-mono text-slate-900">{formatNPR(deleteTarget.total)}</strong>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <DualDate iso={deleteTarget.date} inline />
+                  <span>
+                    Total:{' '}
+                    <strong className="font-mono text-slate-900">{formatNPR(deleteTarget.total)}</strong>
+                  </span>
                 </div>
                 {deleteTarget.description && (
                   <div className="text-slate-500">Note: {deleteTarget.description}</div>

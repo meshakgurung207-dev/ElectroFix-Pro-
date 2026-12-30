@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { FileDown, Printer, X } from 'lucide-react';
 import { ReceiptPayload, ShopSettings } from '../types';
-import { formatNPR, formatShortDate } from '../utils/storage';
+import { formatNPR } from '../utils/storage';
+import { DualDate } from './DualDate';
 import { ReceiptPaperSize, downloadReceiptPdf } from '../utils/receiptPdf';
 
 type PaperSize = ReceiptPaperSize;
@@ -117,7 +118,9 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, settings, o
               <div className={paper === 'a4' ? 'text-right' : 'mt-2 pt-2 border-t border-dashed border-slate-300'}>
                 <div className="font-bold uppercase tracking-wide">{receipt.title}</div>
                 <div className="tabular-nums">Ref: {receipt.refNo}</div>
-                <div>Date: {formatShortDate(receipt.date)}</div>
+                <div className="mt-1">
+                  <DualDate iso={receipt.date} className={paper === 'a4' ? 'text-right' : 'text-center'} />
+                </div>
               </div>
             </div>
 

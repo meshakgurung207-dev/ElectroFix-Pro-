@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { Download, Plus, Search, Trash2, X } from 'lucide-react';
 import { AppData, CashbookEntry, PaymentMethod } from '../types';
-import { downloadCSV, formatNPR, formatShortDate, genId, todayISO } from '../utils/storage';
+import { downloadCSV, formatNPR, genId, todayISO } from '../utils/storage';
+import { DualDate } from './DualDate';
 import {
   ALL_PAYMENT_METHODS,
   PaymentSplitMap,
@@ -11,7 +12,7 @@ import {
   sumSplits,
 } from './SplitPaymentInput';
 
-const EXPENSE_CATS = ['Rent & Shop', 'Utilities', 'Stock Restock', 'Staff Advance', 'Salary Payment', 'Tea & Snacks', 'Tools & Supplies', 'Other Expense'];
+export const EXPENSE_CATS = ['Rent & Shop', 'Utilities', 'Stock Restock', 'Staff Advance', 'Salary Payment', 'Tea & Snacks', 'Tools & Supplies', 'Other Expense'];
 const INCOME_CATS = ['Repair & Sales', 'POS Sale', 'Due Collection', 'Accessory Bulk', 'Other Income'];
 
 interface CashbookViewProps {
@@ -43,9 +44,8 @@ export const CashbookView: React.FC<CashbookViewProps> = ({
   const [description, setDescription] = useState('');
 
   const openModal = (type: 'Expense' | 'Income') => {
-    const allowedType = ownerUnlocked ? type : 'Income';
-    setEntryType(allowedType);
-    setCategory(allowedType === 'Expense' ? EXPENSE_CATS[0] : INCOME_CATS[0]);
+    setEntryType(type);
+    setCategory(type === 'Expense' ? EXPENSE_CATS[0] : INCOME_CATS[0]);
     setSelectedMethods(['Cash']);
     setSplitAmounts(createEmptySplits());
     setModalError('');
@@ -79,15 +79,12 @@ export const CashbookView: React.FC<CashbookViewProps> = ({
     setModalOpen(false);
   };
 
-  const visibleByRole = useMemo(
-    () => (ownerUnlocked ? data.cashbook : data.cashbook.filter((c) => c.type === 'Income')),
-    [data.cashbook, ownerUnlocked]
-  );
+  const visibleByRole = data.cashbook;
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return [...visibleByRole]
-      .filter((c) => (!ownerUnlocked || typeFilter === 'All' ? true : c.type === typeFilter))
+      .filter((c) => (typeFilter === 'All' ? true : c.type === typeFilter))
       .filter((c) => (methodFilter === 'All' ? true : c.method === methodFilter))
       .filter((c) => {
         if (!q) return true;
@@ -102,15 +99,14 @@ export const CashbookView: React.FC<CashbookViewProps> = ({
         if (b.date !== a.date) return b.date.localeCompare(a.date);
         return b.createdAt.localeCompare(a.createdAt);
       });
-  }, [visibleByRole, ownerUnlocked, search, typeFilter, methodFilter]);
+  }, [visibleByRole, search, typeFilter, methodFilter]);
 
   const totals = useMemo(() => {
     const income = data.cashbook.filter((c) => c.type === 'Income').reduce((s, c) => s + c.amount, 0);
     const expense = data.cashbook.filter((c) => c.type === 'Expense').reduce((s, c) => s + c.amount, 0);
     const incomeByMethod: Record<PaymentMethod, number> = {
       Cash: 0,
-      eSewa: 0,
-      Khalti: 0,
+      'Online Transfer': 0,
       'Bank/Card': 0,
     };
     for (const c of data.cashbook) {
@@ -136,7 +132,7 @@ export const CashbookView: React.FC<CashbookViewProps> = ({
           <p className="text-sm text-slate-500 mt-1">
             {ownerUnlocked
               ? 'Auto-synced from POS sales & Udhar due collections plus manual expenses'
-              : 'Auto-synced cash inflows from POS sales & Udhar due collections'}
+              : 'Auto-synced cash inflows from POS sales & Udhar collections plus logged expenses'}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -156,42 +152,38 @@ export const CashbookView: React.FC<CashbookViewProps> = ({
             <Plus className="w-3.5 h-3.5" />
             Log Income
           </button>
-          {ownerUnlocked && (
-            <button
-              type="button"
-              onClick={() => openModal('Expense')}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg whitespace-nowrap"
-            >
-              <Plus className="w-4 h-4" />
-              Log Expense
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => openModal('Expense')}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg whitespace-nowrap"
+          >
+            <Plus className="w-4 h-4" />
+            Log Expense
+          </button>
         </div>
       </div>
 
       {/* Totals Strip */}
-      <div className={`grid grid-cols-1 ${ownerUnlocked ? 'sm:grid-cols-3' : 'sm:grid-cols-1'} bg-white border border-slate-200 rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-slate-200`}>
+      <div className={`grid grid-cols-1 ${ownerUnlocked ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} bg-white border border-slate-200 rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-slate-200`}>
         <div className="px-5 py-4">
           <div className="text-xs font-medium text-slate-500">Total Cash Inflow</div>
           <div className="mt-1 font-mono text-xl font-semibold text-emerald-700 tabular-nums">
             {formatNPR(totals.income)}
           </div>
         </div>
+        <div className="px-5 py-4">
+          <div className="text-xs font-medium text-slate-500">Total Expenses</div>
+          <div className="mt-1 font-mono text-xl font-semibold text-slate-900 tabular-nums">
+            {formatNPR(totals.expense)}
+          </div>
+        </div>
         {ownerUnlocked && (
-          <>
-            <div className="px-5 py-4">
-              <div className="text-xs font-medium text-slate-500">Total Expenses</div>
-              <div className="mt-1 font-mono text-xl font-semibold text-slate-900 tabular-nums">
-                {formatNPR(totals.expense)}
-              </div>
+          <div className="px-5 py-4">
+            <div className="text-xs font-medium text-slate-500">Net Profit (In − Out)</div>
+            <div className={`mt-1 font-mono text-xl font-semibold tabular-nums ${totals.net < 0 ? 'text-red-600' : 'text-slate-900'}`}>
+              {formatNPR(totals.net)}
             </div>
-            <div className="px-5 py-4">
-              <div className="text-xs font-medium text-slate-500">Net Profit (In − Out)</div>
-              <div className={`mt-1 font-mono text-xl font-semibold tabular-nums ${totals.net < 0 ? 'text-red-600' : 'text-slate-900'}`}>
-                {formatNPR(totals.net)}
-              </div>
-            </div>
-          </>
+          </div>
         )}
       </div>
 
@@ -209,7 +201,7 @@ export const CashbookView: React.FC<CashbookViewProps> = ({
             </button>
           )}
         </div>
-        <div className="grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
+        <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-100">
           {ALL_PAYMENT_METHODS.map((pm) => {
             const active = methodFilter === pm;
             return (
@@ -234,22 +226,20 @@ export const CashbookView: React.FC<CashbookViewProps> = ({
       {/* Filters */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          {ownerUnlocked && (
-            <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
-              {(['All', 'Income', 'Expense'] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setTypeFilter(t)}
-                  className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                    typeFilter === t ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg">
+            {(['All', 'Income', 'Expense'] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTypeFilter(t)}
+                className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                  typeFilter === t ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
 
           <select
             value={methodFilter}
@@ -300,8 +290,8 @@ export const CashbookView: React.FC<CashbookViewProps> = ({
               <tbody className="divide-y divide-slate-100">
                 {filtered.map((c) => (
                   <tr key={c.id} className="hover:bg-slate-50/70">
-                    <td className="px-5 py-3 font-mono text-xs text-slate-600 whitespace-nowrap">
-                      {formatShortDate(c.date)}
+                    <td className="px-5 py-3 whitespace-nowrap">
+                      <DualDate iso={c.date} />
                     </td>
                     <td className="px-4 py-3 text-slate-900 font-medium">{c.description}</td>
                     <td className="px-4 py-3 text-xs text-slate-600 whitespace-nowrap">{c.category}</td>
@@ -347,25 +337,23 @@ export const CashbookView: React.FC<CashbookViewProps> = ({
               </button>
             </div>
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
-              {ownerUnlocked && (
-                <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-lg">
-                  {(['Expense', 'Income'] as const).map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => {
-                        setEntryType(t);
-                        setCategory(t === 'Expense' ? EXPENSE_CATS[0] : INCOME_CATS[0]);
-                      }}
-                      className={`py-1.5 text-xs font-semibold rounded-md transition-colors ${
-                        entryType === t ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-                      }`}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-lg">
+                {(['Expense', 'Income'] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => {
+                      setEntryType(t);
+                      setCategory(t === 'Expense' ? EXPENSE_CATS[0] : INCOME_CATS[0]);
+                    }}
+                    className={`py-1.5 text-xs font-semibold rounded-md transition-colors ${
+                      entryType === t ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                    }`}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">Category</label>

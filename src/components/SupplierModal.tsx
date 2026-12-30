@@ -323,8 +323,7 @@ export const PaySupplierDueModal: React.FC<PaySupplierDueModalProps> = ({
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
               >
                 <option value="Cash">Cash</option>
-                <option value="eSewa">eSewa</option>
-                <option value="Khalti">Khalti</option>
+                <option value="Online Transfer">Online Transfer</option>
                 <option value="Bank/Card">Bank/Card</option>
               </select>
             </div>

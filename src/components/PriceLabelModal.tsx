@@ -4,8 +4,9 @@ import { Check, Download, Minus, Plus, Printer, Tag, X } from 'lucide-react';
 import { Product } from '../types';
 import { encodeCode128B } from '../utils/barcode';
 import { downloadPriceLabelPdf } from '../utils/labelPdf';
-import { formatNPR, formatShortDate } from '../utils/storage';
+import { formatNPR } from '../utils/storage';
 import { AmountInput } from './AmountInput';
+import { formatDualDateStrings } from './DualDate';
 
 interface PriceLabelModalProps {
   product: Product | null;
@@ -164,11 +165,16 @@ export const PriceLabelModal: React.FC<PriceLabelModalProps> = ({
                   >
                     {showBarcode ? displaySku : `SKU: ${displaySku}`}
                   </p>
-                  {showDate && (
-                    <p className="text-[9px] text-slate-500 leading-none">
-                      Mfd/Arr: {formatShortDate(product.arrivalDate)}
-                    </p>
-                  )}
+                  {showDate && (() => {
+                    const { bs, ad } = formatDualDateStrings(product.arrivalDate);
+                    return (
+                      <p className="text-[7.5px] leading-none font-bold flex items-baseline justify-center gap-1 whitespace-nowrap">
+                        <span className="text-slate-500 font-normal">Arr:</span>
+                        <span className="text-blue-700">{bs}</span>
+                        <span className="text-slate-900">{ad}</span>
+                      </p>
+                    );
+                  })()}
                 </div>
               </div>
               <div className="flex items-center gap-3 text-[11px] font-medium text-slate-500 tabular-nums">
@@ -402,14 +408,19 @@ export const PriceLabelModal: React.FC<PriceLabelModalProps> = ({
                 >
                   {showBarcode ? displaySku : `SKU: ${displaySku}`}
                 </p>
-                {showDate && (
-                  <p
-                    className="text-slate-700 leading-none"
-                    style={{ fontSize: '4pt', marginTop: '0.4mm' }}
-                  >
-                    Mfd/Arr: {formatShortDate(product.arrivalDate)}
-                  </p>
-                )}
+                {showDate && (() => {
+                  const { bs, ad } = formatDualDateStrings(product.arrivalDate);
+                  return (
+                    <p
+                      className="leading-none font-bold flex items-baseline justify-center gap-1 whitespace-nowrap"
+                      style={{ fontSize: '3.6pt', marginTop: '0.4mm' }}
+                    >
+                      <span className="text-slate-700 font-normal">Arr:</span>
+                      <span className="text-black">{bs}</span>
+                      <span className="text-black">{ad}</span>
+                    </p>
+                  );
+                })()}
               </div>
             </div>
           ))}

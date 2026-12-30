@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   MessageCircle,
+  MessageSquareText,
   Pencil,
   Plus,
   Printer,
@@ -16,8 +17,9 @@ import {
   RepairStatus,
   RepairTicket,
 } from '../types';
-import { formatNPR, formatShortDate, genId, todayISO } from '../utils/storage';
+import { formatNPR, genId, todayISO } from '../utils/storage';
 import { AmountInput } from './AmountInput';
+import { DualDate } from './DualDate';
 
 const ALL_STATUSES: RepairStatus[] = [
   'Pending',
@@ -35,6 +37,21 @@ const STATUS_TEXT_COLOR: Record<RepairStatus, string> = {
   Delivered: 'text-slate-600 bg-slate-100 border-slate-200',
 };
 
+const STATUS_NEPALI: Record<RepairStatus, string> = {
+  Pending: 'पर्खाइमा',
+  'In Progress': 'मर्मत भइरहेको',
+  'Waiting for Parts': 'पार्ट्सको पर्खाइमा',
+  'Ready for Pickup': 'लैजान तयार',
+  Delivered: 'बुझाइसकिएको',
+};
+
+export interface NotifyOptions {
+  nepaliMessage?: string;
+  englishMessage?: string;
+  defaultLanguage?: 'ne' | 'en';
+  preferredChannel?: 'whatsapp' | 'sms';
+}
+
 interface RepairsViewProps {
   data: AppData;
   ownerUnlocked: boolean;
@@ -42,7 +59,7 @@ interface RepairsViewProps {
   onUpdateStatus: (ticketId: string, status: RepairStatus) => void;
   onDeleteTicket: (ticketId: string) => void;
   onPrintReceipt: (receipt: ReceiptPayload) => void;
-  onWhatsApp: (customerName: string, phone: string, message: string) => void;
+  onWhatsApp: (customerName: string, phone: string, message: string, options?: NotifyOptions) => void;
   onSendToPos: (ticket: RepairTicket) => void;
   initialEditTicket?: RepairTicket | null;
   onClearInitialEdit?: () => void;
@@ -267,23 +284,75 @@ export const RepairsView: React.FC<RepairsViewProps> = ({
     });
   };
 
-  const triggerWhatsApp = (r: RepairTicket) => {
+  const buildTicketMessages = (
+    info: {
+      customerName: string;
+      ticketNo: string;
+      deviceModel: string;
+      status: RepairStatus;
+      due: number;
+    }
+  ) => {
+    const shopName = data.settings.shopName || 'Rana Mobile Center';
+    const address = data.settings.address || 'Kohalpur-11, Banke';
+    const phone = data.settings.phone || '9848175144';
+    const formattedAmountNP = `रु. ${Math.round(info.due).toLocaleString('en-IN')}`;
+
+    const nepaliStatusLine =
+      info.status === 'Ready for Pickup'
+        ? `तपाईंको डिभाइस ${shopName}, ${address} बाट लैजान तयार छ।`
+        : info.status === 'Delivered'
+        ? `तपाईंको डिभाइस ${shopName}, ${address} बाट बुझाइसकिएको छ।`
+        : `अर्को जानकारी आएपछि हामी तपाईंलाई सूचित गर्नेछौं।`;
+
+    const nepaliMessage = [
+      `नमस्ते ${info.customerName},`,
+      `${shopName} बाट जानकारी:`,
+      `टिकट नं.: ${info.ticketNo}`,
+      `डिभाइस: ${info.deviceModel}`,
+      `अवस्था: ${STATUS_NEPALI[info.status]}`,
+      info.due > 0
+        ? `तिर्न बाँकी रकम: ${formattedAmountNP}`
+        : `भुक्तानी: पूरा भइसकेको छ`,
+      nepaliStatusLine,
+      `धन्यवाद! सम्पर्क: ${phone}`,
+    ].join('\n');
+
+    const englishMessage = [
+      `Namaste ${info.customerName},`,
+      `Update from ${shopName}:`,
+      `Ticket: ${info.ticketNo}`,
+      `Device: ${info.deviceModel}`,
+      `Status: ${info.status}`,
+      info.due > 0 ? `Balance Due: ${formatNPR(info.due)}` : `Payment: Paid in full`,
+      info.status === 'Ready for Pickup'
+        ? `Your device is ready for pickup at ${shopName}. ${address}.`
+        : info.status === 'Delivered'
+        ? `Your device has been delivered from ${shopName}. ${address}.`
+        : `We will notify you on the next update.`,
+      `Thank you! Tel: ${phone}`,
+    ].join('\n');
+
+    return { nepaliMessage, englishMessage };
+  };
+
+  const triggerNotify = (r: RepairTicket, channel: 'whatsapp' | 'sms') => {
     const partsTotal = r.partsUsed.reduce((s, p) => s + p.qty * p.unitPrice, 0);
     const total = partsTotal + r.laborCharge;
     const due = r.posSaleId ? 0 : Math.max(0, total - r.deposit);
-    const msg = [
-      `Namaste ${r.customerName},`,
-      `Update from ${data.settings.shopName}:`,
-      `Ticket: ${r.ticketNo}`,
-      `Device: ${r.deviceModel}`,
-      `Status: ${r.status}`,
-      due > 0 ? `Balance Due: ${formatNPR(due)}` : `Payment: Paid in full`,
-      r.status === 'Ready for Pickup'
-        ? `Your device is ready for pickup at ${data.settings.address}.`
-        : `We will notify you on the next update.`,
-      `Thank you! Tel: ${data.settings.phone}`,
-    ].join('\n');
-    onWhatsApp(r.customerName, r.customerPhone, msg);
+    const { nepaliMessage, englishMessage } = buildTicketMessages({
+      customerName: r.customerName,
+      ticketNo: r.ticketNo,
+      deviceModel: r.deviceModel,
+      status: r.status,
+      due,
+    });
+    onWhatsApp(r.customerName, r.customerPhone, nepaliMessage, {
+      nepaliMessage,
+      englishMessage,
+      defaultLanguage: 'ne',
+      preferredChannel: channel,
+    });
   };
 
   const selectedProductObj = data.products.find((p) => p.id === selectedPartId);
@@ -396,7 +465,7 @@ export const RepairsView: React.FC<RepairsViewProps> = ({
                             </>
                           )}
                           <span className="mx-1.5">·</span>
-                          <span>{formatShortDate(r.createdAt)}</span>
+                          <DualDate iso={r.createdAt} inline />
                         </div>
                         <div className="text-xs text-slate-600 mt-1 line-clamp-1">
                           {r.issue || 'No issue note'}
@@ -456,11 +525,19 @@ export const RepairsView: React.FC<RepairsViewProps> = ({
                           )}
                           <button
                             type="button"
-                            onClick={() => triggerWhatsApp(r)}
-                            title="WhatsApp Notify"
+                            onClick={() => triggerNotify(r, 'whatsapp')}
+                            title="WhatsApp (नेपाली / EN)"
                             className="p-1.5 text-emerald-700 hover:bg-emerald-50 rounded-md transition-colors"
                           >
                             <MessageCircle className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => triggerNotify(r, 'sms')}
+                            title="SMS / Message (नेपाली / EN)"
+                            className="p-1.5 text-blue-700 hover:bg-blue-50 rounded-md transition-colors"
+                          >
+                            <MessageSquareText className="w-4 h-4" />
                           </button>
                           <button
                             type="button"
@@ -715,20 +792,82 @@ export const RepairsView: React.FC<RepairsViewProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
-                >
-                  {editing ? 'Save Changes' : 'Create Ticket'}
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-200">
+                {editing ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const { nepaliMessage, englishMessage } = buildTicketMessages({
+                          customerName: customerName.trim() || editing.customerName,
+                          ticketNo: editing.ticketNo,
+                          deviceModel: deviceModel.trim() || editing.deviceModel,
+                          status,
+                          due: editing.posSaleId ? 0 : formDue,
+                        });
+                        onWhatsApp(
+                          customerName.trim() || editing.customerName,
+                          customerPhone.trim() || editing.customerPhone,
+                          nepaliMessage,
+                          {
+                            nepaliMessage,
+                            englishMessage,
+                            defaultLanguage: 'ne',
+                            preferredChannel: 'whatsapp',
+                          }
+                        );
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      WhatsApp (नेपाली)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const { nepaliMessage, englishMessage } = buildTicketMessages({
+                          customerName: customerName.trim() || editing.customerName,
+                          ticketNo: editing.ticketNo,
+                          deviceModel: deviceModel.trim() || editing.deviceModel,
+                          status,
+                          due: editing.posSaleId ? 0 : formDue,
+                        });
+                        onWhatsApp(
+                          customerName.trim() || editing.customerName,
+                          customerPhone.trim() || editing.customerPhone,
+                          nepaliMessage,
+                          {
+                            nepaliMessage,
+                            englishMessage,
+                            defaultLanguage: 'ne',
+                            preferredChannel: 'sms',
+                          }
+                        );
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg transition-colors"
+                    >
+                      <MessageSquareText className="w-3.5 h-3.5" />
+                      Message / SMS
+                    </button>
+                  </div>
+                ) : (
+                  <div />
+                )}
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setModalOpen(false)}
+                    className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-5 py-2 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors"
+                  >
+                    {editing ? 'Save Changes' : 'Create Ticket'}
+                  </button>
+                </div>
               </div>
             </form>
           </div>

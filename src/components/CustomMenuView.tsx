@@ -8,7 +8,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { CustomMenu } from '../types';
-import { formatDateTime } from '../utils/storage';
+import { DualDateTime } from './DualDate';
 import { MENU_ICONS } from './CustomMenuModal';
 
 interface CustomMenuViewProps {
@@ -59,8 +59,9 @@ export const CustomMenuView: React.FC<CustomMenuViewProps> = ({
                 {menu.visibleTo === 'owner_only' ? 'Owner Only' : 'All Staff'}
               </span>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Custom menu created by Owner · Updated {formatDateTime(menu.updatedAt || menu.createdAt)}
+            <p className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-baseline gap-x-1.5">
+              <span>Custom menu created by Owner · Updated</span>
+              <DualDateTime iso={menu.updatedAt || menu.createdAt} inline />
             </p>
           </div>
         </div>

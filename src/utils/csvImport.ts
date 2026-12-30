@@ -1,4 +1,5 @@
 import { Category, ItemType, Product } from '../types';
+import { buildCategoryMap, getCategoryPath } from './categories';
 import { downloadCSV, genId, todayISO } from './storage';
 
 /**
@@ -126,6 +127,73 @@ export function detectCsvColumns(headerRow: string[]): Partial<Record<CsvColumnK
   return map;
 }
 
+const SPLIT_PATH_REGEX = /\s*(?:>|\/|\u203a)\s*/;
+
+function splitPathSegments(raw: string): string[] {
+  return raw
+    .split(SPLIT_PATH_REGEX)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Detects ordered multi-level subcategory columns such as:
+ * "Subcategory 1", "Subcategory 2", "Sub-Subcategory", "Subcategory Level 3", etc.
+ */
+function detectSubLevelColumns(headerRow: string[]): number[] {
+  const normalized = headerRow.map(normalizeHeader);
+  const found: { order: number; idx: number }[] = [];
+
+  normalized.forEach((h, idx) => {
+    const m = h.match(/^(?:sub[\s-]*category|subcat|sub)(?:[\s-]*level)?[\s-]*(\d+)$/);
+    if (m) {
+      found.push({ order: Number(m[1]), idx });
+      return;
+    }
+    if (h === 'sub-subcategory' || h === 'sub subcategory' || h === 'subsubcategory') {
+      found.push({ order: 2, idx });
+    }
+  });
+
+  return found
+    .sort((a, b) => a.order - b.order)
+    .map((entry) => entry.idx);
+}
+
+function detectFullPathColumn(headerRow: string[]): number {
+  const normalized = headerRow.map(normalizeHeader);
+  const aliases = ['full path', 'full hierarchy path', 'hierarchy path', 'category path', 'path'];
+  for (const a of aliases) {
+    const idx = normalized.indexOf(a);
+    if (idx !== -1) return idx;
+  }
+  return -1;
+}
+
+/**
+ * Strips any leading segments that already match the target category trail
+ * so importing an exported "Displays & LCD › iPhone › OLED" CSV into
+ * target "Displays & LCD" never duplicates the parent name.
+ */
+function stripTargetPrefix(segments: string[], targetTrailNames: string[]): string[] {
+  if (targetTrailNames.length === 0 || segments.length === 0) return segments;
+  const targetLower = targetTrailNames.map((n) => n.trim().toLowerCase());
+  const segLower = segments.map((s) => s.trim().toLowerCase());
+
+  // Full prefix match (e.g. target = ["Displays & LCD", "iPhone"], csv = ["Displays & LCD", "iPhone", "OLED"])
+  if (
+    segLower.length >= targetLower.length &&
+    targetLower.every((name, i) => segLower[i] === name)
+  ) {
+    return segments.slice(targetLower.length);
+  }
+  // Single match on the immediate target leaf (e.g. target = ["Displays & LCD", "iPhone"], csv = ["iPhone", "OLED"])
+  if (segLower[0] === targetLower[targetLower.length - 1]) {
+    return segments.slice(1);
+  }
+  return segments;
+}
+
 function parseNumber(raw: string | undefined, fallback = 0): number {
   if (!raw) return fallback;
   const cleaned = raw.replace(/rs\.?|npr|,|\s/gi, '');
@@ -179,13 +247,14 @@ export type DuplicatePolicy = 'skip' | 'update' | 'new_sku';
 
 export interface ParsedImportRow {
   rowNumber: number;
-  status: 'new' | 'update' | 'skip' | 'error';
+  status: 'new' | 'update' | 'category' | 'skip' | 'error';
   message?: string;
   product?: Product;
   rawName: string;
   rawSku: string;
   rawCategory: string;
   rawSubCategory: string;
+  resolvedPathLabel: string;
   rawType: string;
   rawStock: number;
   rawSellPrice: number;
@@ -197,6 +266,7 @@ export interface BuildImportPlanResult {
   newProducts: Product[];
   updatedProducts: Product[];
   newCategories: Category[];
+  categoryOnlyCount: number;
   errorCount: number;
   skipCount: number;
 }
@@ -219,6 +289,7 @@ export function buildInventoryImportPlan(opts: {
   existingProducts: Product[];
   existingCategories: Category[];
   defaultCategoryId: string;
+  targetCategoryId?: string;
   duplicatePolicy: DuplicatePolicy;
   createMissingCategories: boolean;
   ownerUnlocked: boolean;
@@ -228,6 +299,7 @@ export function buildInventoryImportPlan(opts: {
     existingProducts,
     existingCategories,
     defaultCategoryId,
+    targetCategoryId,
     duplicatePolicy,
     createMissingCategories,
     ownerUnlocked,
@@ -239,12 +311,16 @@ export function buildInventoryImportPlan(opts: {
       newProducts: [],
       updatedProducts: [],
       newCategories: [],
+      categoryOnlyCount: 0,
       errorCount: 0,
       skipCount: 0,
     };
   }
 
-  const colMap = detectCsvColumns(csvRows[0]);
+  const headerRow = csvRows[0];
+  const colMap = detectCsvColumns(headerRow);
+  const subLevelCols = detectSubLevelColumns(headerRow);
+  const fullPathCol = detectFullPathColumn(headerRow);
   const dataRows = csvRows.slice(1);
 
   const existingBySku = new Map<string, Product>();
@@ -260,8 +336,14 @@ export function buildInventoryImportPlan(opts: {
   // Working category list (includes newly created categories within this import)
   const workingCats: Category[] = [...existingCategories];
   const newCategories: Category[] = [];
+  const existingCatMap = buildCategoryMap(existingCategories);
   const defaultCat =
     existingCategories.find((c) => c.id === defaultCategoryId) || existingCategories[0];
+
+  const targetCat = targetCategoryId ? existingCatMap[targetCategoryId] : undefined;
+  const targetTrail = targetCat ? getCategoryPath(targetCat.id, existingCatMap) : [];
+  const targetTrailNames = targetTrail.map((c) => c.name);
+  const targetRoot = targetTrail[0];
 
   const findMainCatByName = (name: string): Category | undefined => {
     const clean = name.trim().toLowerCase();
@@ -271,21 +353,15 @@ export function buildInventoryImportPlan(opts: {
     );
   };
 
-  const findOrCreateSubPath = (
-    rootCat: Category,
-    rawSubPath: string
-  ): string | undefined => {
-    const trimmed = rawSubPath.trim();
-    if (!trimmed) return undefined;
-    // Support nested paths exported with " > " or "/"
-    const parts = trimmed
-      .split(/\s*(?:>|\/|\u203a)\s*/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (parts.length === 0) return undefined;
-
-    let parentId = rootCat.id;
-    let lastFoundId: string | undefined;
+  const ensureChildPath = (
+    startParent: Category,
+    rootType: ItemType,
+    parts: string[]
+  ): { deepestId: string; createdAny: boolean; matchedNames: string[] } => {
+    let parentId = startParent.id;
+    let deepestId = startParent.id;
+    let createdAny = false;
+    const matchedNames: string[] = [];
 
     for (const part of parts) {
       const partLower = part.toLowerCase();
@@ -293,25 +369,28 @@ export function buildInventoryImportPlan(opts: {
         (c) => c.parentId === parentId && c.name.trim().toLowerCase() === partLower
       );
       if (match) {
-        lastFoundId = match.id;
+        deepestId = match.id;
         parentId = match.id;
+        matchedNames.push(match.name);
       } else if (createMissingCategories && ownerUnlocked) {
         const created: Category = {
           id: genId('cat'),
           name: part,
-          type: rootCat.type,
+          type: rootType,
           parentId,
         };
         workingCats.push(created);
         newCategories.push(created);
-        lastFoundId = created.id;
+        deepestId = created.id;
         parentId = created.id;
+        createdAny = true;
+        matchedNames.push(created.name);
       } else {
         // Cannot create; stop at deepest matched ancestor
-        return lastFoundId;
+        break;
       }
     }
-    return lastFoundId;
+    return { deepestId, createdAny, matchedNames };
   };
 
   const read = (row: string[], key: CsvColumnKey): string => {
@@ -322,6 +401,7 @@ export function buildInventoryImportPlan(opts: {
   const rows: ParsedImportRow[] = [];
   const newProducts: Product[] = [];
   const updatedProducts: Product[] = [];
+  let categoryOnlyCount = 0;
   let errorCount = 0;
   let skipCount = 0;
 
@@ -331,6 +411,7 @@ export function buildInventoryImportPlan(opts: {
     const rawSku = read(rawRow, 'sku');
     const rawCategory = read(rawRow, 'category');
     const rawSubCategory = read(rawRow, 'subCategory');
+    const rawFullPath = fullPathCol >= 0 ? (rawRow[fullPathCol] ?? '').trim() : '';
     const rawType = read(rawRow, 'type');
     const rawStockStr = read(rawRow, 'stock');
     const rawThresholdStr = read(rawRow, 'lowStockThreshold');
@@ -340,10 +421,124 @@ export function buildInventoryImportPlan(opts: {
     const rawDate = read(rawRow, 'arrivalDate');
     const rawColor = read(rawRow, 'color');
 
+    // Collect full nested path from Full Path, Category, Subcategory, and/or Subcategory 1..N columns
+    let pathSegments: string[] = [];
+    if (rawFullPath) {
+      pathSegments = splitPathSegments(rawFullPath);
+    } else {
+      const catParts = rawCategory ? splitPathSegments(rawCategory) : [];
+      const levelParts = subLevelCols
+        .map((cIdx) => (rawRow[cIdx] ?? '').trim())
+        .flatMap((val) => (val ? splitPathSegments(val) : []));
+      const subParts = rawSubCategory ? splitPathSegments(rawSubCategory) : [];
+
+      if (levelParts.length > 0) {
+        // Prefer explicit Subcategory 1..N columns so we never duplicate combined "Subcategory"
+        pathSegments = [...catParts, ...levelParts];
+      } else {
+        pathSegments = [...catParts, ...subParts];
+      }
+    }
+
     const stock = Math.floor(parseNumber(rawStockStr, 0));
     const lowStockThreshold = Math.floor(parseNumber(rawThresholdStr, 2));
     const costPrice = parseNumber(rawCostStr, 0);
     const sellPrice = parseNumber(rawSellStr, 0);
+
+    // Resolve category & arbitrarily deep nested subcategory path
+    let resolvedRoot: Category | undefined;
+    let resolvedSubId: string | undefined;
+    let resolvedPathLabel = '';
+    let createdCatAny = false;
+
+    if (targetCat && targetRoot) {
+      resolvedRoot = targetRoot;
+      const relativeSegments = stripTargetPrefix(pathSegments, targetTrailNames);
+      const res = ensureChildPath(targetCat, targetRoot.type, relativeSegments);
+      resolvedSubId = res.deepestId !== targetRoot.id ? res.deepestId : undefined;
+      createdCatAny = res.createdAny;
+      resolvedPathLabel = [...targetTrailNames, ...res.matchedNames].join(' › ');
+    } else if (pathSegments.length > 0) {
+      const rootName = pathSegments[0];
+      const subSegments = pathSegments.slice(1);
+      resolvedRoot = findMainCatByName(rootName);
+      if (!resolvedRoot && createMissingCategories && ownerUnlocked) {
+        const catType = normalizeItemType(rawType, defaultCat?.type ?? 'Retail Product');
+        const created: Category = {
+          id: genId('cat'),
+          name: rootName,
+          type: catType,
+        };
+        workingCats.push(created);
+        newCategories.push(created);
+        resolvedRoot = created;
+        createdCatAny = true;
+      }
+      if (!resolvedRoot) {
+        resolvedRoot = defaultCat;
+      }
+      if (resolvedRoot) {
+        if (subSegments.length > 0) {
+          const res = ensureChildPath(resolvedRoot, resolvedRoot.type, subSegments);
+          resolvedSubId = res.deepestId !== resolvedRoot.id ? res.deepestId : undefined;
+          createdCatAny = createdCatAny || res.createdAny;
+          resolvedPathLabel = [resolvedRoot.name, ...res.matchedNames].join(' › ');
+        } else {
+          resolvedPathLabel = resolvedRoot.name;
+        }
+      }
+    } else {
+      resolvedRoot = defaultCat;
+      resolvedPathLabel = resolvedRoot?.name || 'Uncategorized';
+    }
+
+    const combinedSubDisplay =
+      resolvedPathLabel && resolvedRoot && resolvedPathLabel !== resolvedRoot.name
+        ? resolvedPathLabel.replace(`${resolvedRoot.name} › `, '')
+        : pathSegments.slice(1).join(' › ');
+
+    const resolvedType = normalizeItemType(
+      rawType,
+      resolvedRoot?.type ?? 'Retail Product'
+    );
+
+    // Handle category-only rows (e.g. empty subcategories exported from a category tree CSV)
+    if (!rawName && !rawSku && pathSegments.length > 0) {
+      if (createdCatAny) {
+        categoryOnlyCount++;
+        rows.push({
+          rowNumber,
+          status: 'category',
+          message: 'Created nested category / subcategory (no product)',
+          rawName: '(Category only)',
+          rawSku: '',
+          rawCategory: resolvedRoot?.name || pathSegments[0],
+          rawSubCategory: combinedSubDisplay,
+          resolvedPathLabel: resolvedPathLabel || pathSegments.join(' › '),
+          rawType: resolvedType,
+          rawStock: 0,
+          rawSellPrice: 0,
+          rawCostPrice: 0,
+        });
+      } else {
+        skipCount++;
+        rows.push({
+          rowNumber,
+          status: 'skip',
+          message: 'Category already exists (no product)',
+          rawName: '(Category only)',
+          rawSku: '',
+          rawCategory: resolvedRoot?.name || pathSegments[0],
+          rawSubCategory: combinedSubDisplay,
+          resolvedPathLabel: resolvedPathLabel || pathSegments.join(' › '),
+          rawType: resolvedType,
+          rawStock: 0,
+          rawSellPrice: 0,
+          rawCostPrice: 0,
+        });
+      }
+      return;
+    }
 
     if (!rawName) {
       errorCount++;
@@ -355,6 +550,7 @@ export function buildInventoryImportPlan(opts: {
         rawSku,
         rawCategory,
         rawSubCategory,
+        resolvedPathLabel,
         rawType,
         rawStock: stock,
         rawSellPrice: sellPrice,
@@ -362,32 +558,6 @@ export function buildInventoryImportPlan(opts: {
       });
       return;
     }
-
-    // Resolve category
-    let resolvedRoot = findMainCatByName(rawCategory);
-    if (!resolvedRoot && rawCategory && createMissingCategories && ownerUnlocked) {
-      const catType = normalizeItemType(rawType, defaultCat?.type ?? 'Retail Product');
-      const created: Category = {
-        id: genId('cat'),
-        name: rawCategory,
-        type: catType,
-      };
-      workingCats.push(created);
-      newCategories.push(created);
-      resolvedRoot = created;
-    }
-    if (!resolvedRoot) {
-      resolvedRoot = defaultCat;
-    }
-
-    const resolvedSubId = resolvedRoot
-      ? findOrCreateSubPath(resolvedRoot, rawSubCategory)
-      : undefined;
-
-    const resolvedType = normalizeItemType(
-      rawType,
-      resolvedRoot?.type ?? 'Retail Product'
-    );
 
     const existingMatch = rawSku ? existingBySku.get(rawSku.toLowerCase()) : undefined;
 
@@ -400,7 +570,8 @@ export function buildInventoryImportPlan(opts: {
         rawName,
         rawSku: existingMatch.sku,
         rawCategory: resolvedRoot?.name || '',
-        rawSubCategory,
+        rawSubCategory: combinedSubDisplay,
+        resolvedPathLabel,
         rawType: resolvedType,
         rawStock: stock,
         rawSellPrice: sellPrice,
@@ -410,12 +581,15 @@ export function buildInventoryImportPlan(opts: {
     }
 
     if (existingMatch && duplicatePolicy === 'update') {
+      const hasCategoryInput = Boolean(targetCat) || pathSegments.length > 0;
       const updated: Product = {
         ...existingMatch,
         name: rawName,
-        categoryId: rawCategory ? (resolvedRoot?.id ?? existingMatch.categoryId) : existingMatch.categoryId,
-        subCategoryId: rawSubCategory
-          ? (resolvedSubId ?? existingMatch.subCategoryId)
+        categoryId: hasCategoryInput
+          ? (resolvedRoot?.id ?? existingMatch.categoryId)
+          : existingMatch.categoryId,
+        subCategoryId: hasCategoryInput
+          ? (resolvedSubId ?? (pathSegments.length > 1 ? existingMatch.subCategoryId : undefined))
           : existingMatch.subCategoryId,
         type: rawType ? resolvedType : existingMatch.type,
         stock: rawStockStr !== '' ? stock : existingMatch.stock,
@@ -440,7 +614,8 @@ export function buildInventoryImportPlan(opts: {
         rawName,
         rawSku: updated.sku,
         rawCategory: resolvedRoot?.name || '',
-        rawSubCategory,
+        rawSubCategory: combinedSubDisplay,
+        resolvedPathLabel,
         rawType: updated.type,
         rawStock: updated.stock,
         rawSellPrice: updated.sellPrice,
@@ -489,7 +664,8 @@ export function buildInventoryImportPlan(opts: {
       rawName,
       rawSku: finalSku,
       rawCategory: resolvedRoot?.name || 'Uncategorized',
-      rawSubCategory,
+      rawSubCategory: combinedSubDisplay,
+      resolvedPathLabel,
       rawType: resolvedType,
       rawStock: stock,
       rawSellPrice: sellPrice,
@@ -502,6 +678,7 @@ export function buildInventoryImportPlan(opts: {
     newProducts,
     updatedProducts,
     newCategories,
+    categoryOnlyCount,
     errorCount,
     skipCount,
   };
@@ -539,13 +716,250 @@ export function downloadInventoryImportTemplate(ownerUnlocked: boolean): void {
   const today = todayISO();
   const sampleRows = ownerUnlocked
     ? [
-        ['ACC-CASE15', 'iPhone 15 Silicone Case Black', 'Cases & Tempered Glass', '', 'Retail Product', 12, 3, 280, 650, 'New Road Tech Supply', today, '#0f172a'],
-        ['', 'Samsung S24 OLED Display', 'Displays & LCD', '', 'Repair Part', 2, 2, 9500, 14500, 'Kathmandu Mobile Parts Hub', today, ''],
+        ['ACC-CASE15', 'iPhone 15 Silicone Case Black', 'Cases & Tempered Glass', 'iPhone › iPhone 15 Series', 'Retail Product', 12, 3, 280, 650, 'New Road Tech Supply', today, '#0f172a'],
+        ['', 'iPhone 13 OLED Display', 'Displays & LCD', 'iPhone › iPhone 13 Series › OLED', 'Repair Part', 2, 2, 9500, 14500, 'Kathmandu Mobile Parts Hub', today, ''],
       ]
     : [
-        ['ACC-CASE15', 'iPhone 15 Silicone Case Black', 'Cases & Tempered Glass', '', 'Retail Product', 12, 3, 650, today, '#0f172a'],
-        ['', 'Samsung S24 OLED Display', 'Displays & LCD', '', 'Repair Part', 2, 2, 14500, today, ''],
+        ['ACC-CASE15', 'iPhone 15 Silicone Case Black', 'Cases & Tempered Glass', 'iPhone › iPhone 15 Series', 'Retail Product', 12, 3, 650, today, '#0f172a'],
+        ['', 'iPhone 13 OLED Display', 'Displays & LCD', 'iPhone › iPhone 13 Series › OLED', 'Repair Part', 2, 2, 14500, today, ''],
       ];
 
   downloadCSV('electrofix_inventory_template.csv', headers, sampleRows);
+}
+
+export type ImportFileKind = 'products' | 'categories';
+
+/**
+ * Auto-detects whether an uploaded CSV is a Category/Subcategory tree export
+ * or a Product inventory CSV.
+ */
+export function detectImportFileKind(headerRow: string[]): ImportFileKind {
+  const normalized = headerRow.map(normalizeHeader);
+  const hasProductName = normalized.some((h) =>
+    ['product name', 'item name', 'product', 'item', 'title'].includes(h)
+  );
+  const hasSku = normalized.some((h) =>
+    ['sku', 'sku code', 'barcode', 'item code', 'product code'].includes(h)
+  );
+  const hasFullPath = normalized.some((h) =>
+    ['full path', 'full hierarchy path', 'hierarchy path', 'category path', 'path'].includes(h)
+  );
+  const hasLevel = normalized.some((h) => ['level', 'depth', 'depth level'].includes(h));
+
+  if (!hasProductName && !hasSku && (hasFullPath || hasLevel)) {
+    return 'categories';
+  }
+  return 'products';
+}
+
+export interface ParsedCategoryImportRow {
+  rowNumber: number;
+  status: 'new' | 'skip' | 'error';
+  message?: string;
+  fullPath: string;
+  type: ItemType;
+  depth: number;
+}
+
+export interface CategoryTreeImportResult {
+  rows: ParsedCategoryImportRow[];
+  newCategories: Category[];
+  skipCount: number;
+  errorCount: number;
+}
+
+/**
+ * Imports arbitrarily deep nested categories & subcategories (subcategories of subcategories)
+ * from a CSV containing a Full Path column OR Category + Subcategory columns.
+ */
+export function buildCategoryTreeImportPlan(opts: {
+  csvRows: string[][];
+  existingCategories: Category[];
+  targetCategoryId?: string;
+}): CategoryTreeImportResult {
+  const { csvRows, existingCategories, targetCategoryId } = opts;
+  if (csvRows.length < 2) {
+    return { rows: [], newCategories: [], skipCount: 0, errorCount: 0 };
+  }
+
+  const headers = csvRows[0].map(normalizeHeader);
+  const findCol = (aliases: string[]) => {
+    for (const a of aliases) {
+      const idx = headers.indexOf(a);
+      if (idx !== -1) return idx;
+    }
+    return -1;
+  };
+
+  const fullPathIdx = findCol(['full path', 'full hierarchy path', 'hierarchy path', 'category path', 'path']);
+  const catIdx = findCol(['category', 'category name', 'main category', 'name', 'category / subcategory name']);
+  const subIdx = findCol(['subcategory', 'sub category', 'sub-category', 'subcat']);
+  const parentPathIdx = findCol(['parent path', 'parent']);
+  const typeIdx = findCol(['type', 'item type']);
+  const subLevelCols = detectSubLevelColumns(csvRows[0]);
+
+  const workingCats: Category[] = [...existingCategories];
+  const existingCatMap = buildCategoryMap(existingCategories);
+  const targetCat = targetCategoryId ? existingCatMap[targetCategoryId] : undefined;
+  const targetTrail = targetCat ? getCategoryPath(targetCat.id, existingCatMap) : [];
+  const targetTrailNames = targetTrail.map((c) => c.name);
+  const targetRoot = targetTrail[0];
+
+  const newCategories: Category[] = [];
+  const rows: ParsedCategoryImportRow[] = [];
+  let skipCount = 0;
+  let errorCount = 0;
+
+  csvRows.slice(1).forEach((rawRow, idx) => {
+    const rowNumber = idx + 2;
+    const rawFullPath = fullPathIdx >= 0 ? (rawRow[fullPathIdx] ?? '').trim() : '';
+    const rawCat = catIdx >= 0 ? (rawRow[catIdx] ?? '').trim() : '';
+    const rawSub = subIdx >= 0 ? (rawRow[subIdx] ?? '').trim() : '';
+    const rawParent = parentPathIdx >= 0 ? (rawRow[parentPathIdx] ?? '').trim() : '';
+    const rawType = typeIdx >= 0 ? (rawRow[typeIdx] ?? '').trim() : '';
+    const resolvedType = normalizeItemType(rawType, targetRoot?.type ?? 'Retail Product');
+
+    let combined = rawFullPath;
+    if (!combined && rawParent && rawCat) {
+      combined = `${rawParent} › ${rawCat}`;
+    } else if (!combined && subLevelCols.length > 0) {
+      const levels = subLevelCols
+        .map((cIdx) => (rawRow[cIdx] ?? '').trim())
+        .filter(Boolean);
+      combined = [rawCat, ...levels].filter(Boolean).join(' › ');
+    } else if (!combined && rawCat && rawSub) {
+      combined = `${rawCat} › ${rawSub}`;
+    } else if (!combined && rawCat) {
+      combined = rawCat;
+    }
+
+    let parts = splitPathSegments(combined);
+
+    if (parts.length === 0) {
+      errorCount++;
+      rows.push({
+        rowNumber,
+        status: 'error',
+        message: 'Missing category path',
+        fullPath: '(empty)',
+        type: resolvedType,
+        depth: 0,
+      });
+      return;
+    }
+
+    if (targetCat && targetRoot) {
+      parts = stripTargetPrefix(parts, targetTrailNames);
+      let parentId: string = targetCat.id;
+      let createdAny = false;
+      const rootType: ItemType = targetRoot.type;
+
+      parts.forEach((part) => {
+        const partLower = part.toLowerCase();
+        const match = workingCats.find(
+          (c) => c.parentId === parentId && c.name.trim().toLowerCase() === partLower
+        );
+        if (match) {
+          parentId = match.id;
+        } else {
+          const created: Category = {
+            id: genId('cat'),
+            name: part,
+            type: rootType,
+            parentId,
+          };
+          workingCats.push(created);
+          newCategories.push(created);
+          parentId = created.id;
+          createdAny = true;
+        }
+      });
+
+      const formattedPath = [...targetTrailNames, ...parts].join(' › ');
+      if (createdAny) {
+        rows.push({
+          rowNumber,
+          status: 'new',
+          message: `Added under ${targetCat.name}`,
+          fullPath: formattedPath,
+          type: rootType,
+          depth: targetTrailNames.length + parts.length - 1,
+        });
+      } else {
+        skipCount++;
+        rows.push({
+          rowNumber,
+          status: 'skip',
+          message: 'Already exists',
+          fullPath: formattedPath,
+          type: rootType,
+          depth: Math.max(0, targetTrailNames.length + parts.length - 1),
+        });
+      }
+      return;
+    }
+
+    let parentId: string | undefined;
+    let createdAny = false;
+    let rootType: ItemType = resolvedType;
+
+    parts.forEach((part, depthIdx) => {
+      const partLower = part.toLowerCase();
+      const match = workingCats.find(
+        (c) =>
+          (parentId ? c.parentId === parentId : !c.parentId) &&
+          c.name.trim().toLowerCase() === partLower
+      );
+      if (match) {
+        parentId = match.id;
+        if (depthIdx === 0) rootType = match.type;
+      } else {
+        const created: Category = {
+          id: genId('cat'),
+          name: part,
+          type: depthIdx === 0 ? resolvedType : rootType,
+          ...(parentId ? { parentId } : {}),
+        };
+        workingCats.push(created);
+        newCategories.push(created);
+        parentId = created.id;
+        createdAny = true;
+      }
+    });
+
+    const formattedPath = parts.join(' › ');
+    if (createdAny) {
+      rows.push({
+        rowNumber,
+        status: 'new',
+        message: parts.length > 1 ? `Level ${parts.length} subcategory` : 'Root category',
+        fullPath: formattedPath,
+        type: rootType,
+        depth: parts.length - 1,
+      });
+    } else {
+      skipCount++;
+      rows.push({
+        rowNumber,
+        status: 'skip',
+        message: 'Already exists',
+        fullPath: formattedPath,
+        type: rootType,
+        depth: parts.length - 1,
+      });
+    }
+  });
+
+  return { rows, newCategories, skipCount, errorCount };
+}
+
+export function downloadCategoryImportTemplate(): void {
+  const headers = ['Level', 'Category / Subcategory Name', 'Parent Path', 'Full Path', 'Type'];
+  const sampleRows = [
+    ['Level 1', 'Displays & LCD', '', 'Displays & LCD', 'Repair Part'],
+    ['Level 2', 'iPhone', 'Displays & LCD', 'Displays & LCD › iPhone', 'Repair Part'],
+    ['Level 3', 'iPhone 13 Series', 'Displays & LCD › iPhone', 'Displays & LCD › iPhone › iPhone 13 Series', 'Repair Part'],
+    ['Level 4', 'OLED Assembly', 'Displays & LCD › iPhone › iPhone 13 Series', 'Displays & LCD › iPhone › iPhone 13 Series › OLED Assembly', 'Repair Part'],
+  ];
+  downloadCSV('electrofix_categories_template.csv', headers, sampleRows);
 }

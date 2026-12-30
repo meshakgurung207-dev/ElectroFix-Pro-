@@ -533,8 +533,8 @@ export function createSeedData(): AppData {
         total: 3000,
         paidAmount: 3000,
         dueAmount: 0,
-        paymentMethod: 'eSewa',
-        payments: [{ id: 'pay_1', amount: 3000, method: 'eSewa', date: d2 }],
+        paymentMethod: 'Online Transfer',
+        payments: [{ id: 'pay_1', amount: 3000, method: 'Online Transfer', date: d2 }],
         voided: false,
       },
       {
@@ -567,8 +567,8 @@ export function createSeedData(): AppData {
         total: 4000,
         paidAmount: 2500,
         dueAmount: 1500,
-        paymentMethod: 'Khalti',
-        payments: [{ id: 'pay_2', amount: 2500, method: 'Khalti', date: d1, note: 'Partial payment (Udhar due)' }],
+        paymentMethod: 'Online Transfer',
+        payments: [{ id: 'pay_2', amount: 2500, method: 'Online Transfer', date: d1, note: 'Partial payment (Udhar due)' }],
         voided: false,
       },
       {
@@ -608,15 +608,15 @@ export function createSeedData(): AppData {
     ],
     cashbook: [
       { id: 'cb_1', date: d6, createdAt: `${d6}T18:00:00.000Z`, type: 'Income', category: 'Repair & Sales', description: 'Daily counter sales & screen jobs', amount: 9400, method: 'Cash', refType: 'manual' },
-      { id: 'cb_2', date: d6, createdAt: `${d6}T19:00:00.000Z`, type: 'Expense', category: 'Utilities', description: 'Electricity & Fiber internet bill', amount: 3200, method: 'eSewa', refType: 'manual' },
+      { id: 'cb_2', date: d6, createdAt: `${d6}T19:00:00.000Z`, type: 'Expense', category: 'Utilities', description: 'Electricity & Fiber internet bill', amount: 3200, method: 'Online Transfer', refType: 'manual' },
       { id: 'cb_3', date: d5, createdAt: `${d5}T17:30:00.000Z`, type: 'Income', category: 'Repair & Sales', description: 'Mobile display replacement & accessories', amount: 14200, method: 'Bank/Card', refType: 'manual' },
       { id: 'cb_4', date: d5, createdAt: `${d5}T14:00:00.000Z`, type: 'Expense', category: 'Rent & Shop', description: 'Shop maintenance & consumables', amount: 4500, method: 'Cash', refType: 'manual' },
-      { id: 'cb_5', date: d4, createdAt: `${d4}T18:10:00.000Z`, type: 'Income', category: 'Repair & Sales', description: 'POS retail accessories', amount: 6800, method: 'Khalti', refType: 'manual' },
+      { id: 'cb_5', date: d4, createdAt: `${d4}T18:10:00.000Z`, type: 'Income', category: 'Repair & Sales', description: 'POS retail accessories', amount: 6800, method: 'Online Transfer', refType: 'manual' },
       { id: 'cb_6', date: d3, createdAt: `${d3}T16:40:00.000Z`, type: 'Income', category: 'Repair & Sales', description: 'Battery replacements & tempered glass', amount: 11500, method: 'Cash', refType: 'manual' },
       { id: 'cb_7', date: d3, createdAt: `${d3}T12:15:00.000Z`, type: 'Expense', category: 'Staff Advance', description: 'Peski advance to Suman Tamang', amount: 5000, method: 'Cash', refType: 'salary_advance' },
-      { id: 'cb_8', date: d2, createdAt: `${d2}T15:05:00.000Z`, type: 'Income', category: 'POS Sale', description: 'INV-2081 — Kiran Joshi', amount: 3000, method: 'eSewa', refType: 'sale', refId: 'sale_1' },
+      { id: 'cb_8', date: d2, createdAt: `${d2}T15:05:00.000Z`, type: 'Income', category: 'POS Sale', description: 'INV-2081 — Kiran Joshi', amount: 3000, method: 'Online Transfer', refType: 'sale', refId: 'sale_1' },
       { id: 'cb_9', date: d2, createdAt: `${d2}T14:20:00.000Z`, type: 'Expense', category: 'Stock Restock', description: 'Restock Universal Type-C Sub-board Flex (20 pcs)', amount: 5600, method: 'Cash', refType: 'restock', refId: 'rl_2' },
-      { id: 'cb_10', date: d1, createdAt: `${d1}T16:20:00.000Z`, type: 'Income', category: 'POS Sale', description: 'INV-2082 — Roshan Shakya (Partial)', amount: 2500, method: 'Khalti', refType: 'sale', refId: 'sale_2' },
+      { id: 'cb_10', date: d1, createdAt: `${d1}T16:20:00.000Z`, type: 'Income', category: 'POS Sale', description: 'INV-2082 — Roshan Shakya (Partial)', amount: 2500, method: 'Online Transfer', refType: 'sale', refId: 'sale_2' },
       { id: 'cb_11', date: d1, createdAt: `${d1}T10:15:00.000Z`, type: 'Expense', category: 'Stock Restock', description: 'Restock 65W GaN Fast Charger (10 pcs)', amount: 13500, method: 'Bank/Card', refType: 'restock', refId: 'rl_1' },
       { id: 'cb_12', date: d0, createdAt: `${d0}T08:40:00.000Z`, type: 'Income', category: 'POS Sale', description: 'INV-2083 — Walk-in Customer', amount: 6000, method: 'Cash', refType: 'sale', refId: 'sale_3' },
       { id: 'cb_13', date: d0, createdAt: `${d0}T09:15:00.000Z`, type: 'Expense', category: 'Tea & Snacks', description: 'Morning tea & soldering flux tube', amount: 650, method: 'Cash', refType: 'manual' },
@@ -644,6 +644,7 @@ export function createSeedData(): AppData {
         createdAt: `${d0}T08:00:00.000Z`,
       },
     ],
+    contacts: [],
     backupLogs: [
       {
         id: 'bk_1',
@@ -682,10 +683,43 @@ export function loadAppData(): AppData {
         sku: p.sku && String(p.sku).trim() ? String(p.sku).trim() : `PRD-${1000 + idx}`,
       })),
       suppliers: Array.isArray(parsed.suppliers) ? parsed.suppliers : [],
-      restockLogs: Array.isArray(parsed.restockLogs) ? parsed.restockLogs : [],
+      restockLogs: (Array.isArray(parsed.restockLogs) ? parsed.restockLogs : []).map((rl) => ({
+        ...rl,
+        paymentMethod:
+          (rl.paymentMethod as string) === 'eSewa' || (rl.paymentMethod as string) === 'Khalti'
+            ? 'Online Transfer'
+            : rl.paymentMethod,
+        paidNowMethod:
+          (rl.paidNowMethod as string) === 'eSewa' || (rl.paidNowMethod as string) === 'Khalti'
+            ? 'Online Transfer'
+            : rl.paidNowMethod,
+        settledMethod:
+          (rl.settledMethod as string) === 'eSewa' || (rl.settledMethod as string) === 'Khalti'
+            ? 'Online Transfer'
+            : rl.settledMethod,
+      })),
       repairs: Array.isArray(parsed.repairs) ? parsed.repairs : [],
-      sales: Array.isArray(parsed.sales) ? parsed.sales : [],
-      cashbook: Array.isArray(parsed.cashbook) ? parsed.cashbook : [],
+      sales: (Array.isArray(parsed.sales) ? parsed.sales : []).map((s) => ({
+        ...s,
+        paymentMethod:
+          (s.paymentMethod as string) === 'eSewa' || (s.paymentMethod as string) === 'Khalti'
+            ? 'Online Transfer'
+            : s.paymentMethod,
+        payments: (Array.isArray(s.payments) ? s.payments : []).map((p) => ({
+          ...p,
+          method:
+            (p.method as string) === 'eSewa' || (p.method as string) === 'Khalti'
+              ? 'Online Transfer'
+              : p.method,
+        })),
+      })),
+      cashbook: (Array.isArray(parsed.cashbook) ? parsed.cashbook : []).map((c) => ({
+        ...c,
+        method:
+          (c.method as string) === 'eSewa' || (c.method as string) === 'Khalti'
+            ? 'Online Transfer'
+            : c.method,
+      })),
       roles: Array.isArray(parsed.roles) && parsed.roles.length > 0 ? parsed.roles : seed.roles,
       staff: (Array.isArray(parsed.staff) ? parsed.staff : seed.staff).map((s) => ({
         ...s,
@@ -705,6 +739,7 @@ export function loadAppData(): AppData {
           ? parsed.attendance
           : seed.attendance,
       customMenus: Array.isArray(parsed.customMenus) ? parsed.customMenus : seed.customMenus,
+      contacts: Array.isArray(parsed.contacts) ? parsed.contacts : [],
       backupLogs: Array.isArray(parsed.backupLogs) ? parsed.backupLogs : [],
       auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
     };

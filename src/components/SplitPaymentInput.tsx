@@ -4,17 +4,16 @@ import { PaymentMethod } from '../types';
 import { formatNPR } from '../utils/storage';
 import { AmountInput } from './AmountInput';
 
-export const ALL_PAYMENT_METHODS: PaymentMethod[] = ['Cash', 'eSewa', 'Khalti', 'Bank/Card'];
+export const ALL_PAYMENT_METHODS: PaymentMethod[] = ['Cash', 'Online Transfer', 'Bank/Card'];
 
 export interface PaymentSplitMap {
   Cash: string;
-  eSewa: string;
-  Khalti: string;
+  'Online Transfer': string;
   'Bank/Card': string;
 }
 
 export function createEmptySplits(): PaymentSplitMap {
-  return { Cash: '', eSewa: '', Khalti: '', 'Bank/Card': '' };
+  return { Cash: '', 'Online Transfer': '', 'Bank/Card': '' };
 }
 
 export function getQuickCashOptions(target: number): number[] {
@@ -248,7 +247,7 @@ export const SplitPaymentInput: React.FC<SplitPaymentInputProps> = ({
       </div>
 
       {/* Multi-select toggle buttons */}
-      <div className="grid grid-cols-4 gap-1.5">
+      <div className="grid grid-cols-3 gap-1.5">
         {ALL_PAYMENT_METHODS.map((pm) => {
           const active = selectedMethods.includes(pm);
           return (
@@ -523,7 +522,7 @@ export const SplitPaymentInput: React.FC<SplitPaymentInputProps> = ({
             : 'Each method is logged separately in Cashbook and receipts.'
           : showCashTools
             ? 'Enter the amount given (e.g. 1000) to see change to return, or tap a second method to split.'
-            : 'Tap a second method above to split (e.g. eSewa 500 + Cash 200).'}
+            : 'Tap a second method above to split (e.g. Online Transfer 500 + Cash 200).'}
       </p>
     </div>
   );

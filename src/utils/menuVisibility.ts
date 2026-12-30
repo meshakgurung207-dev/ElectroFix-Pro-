@@ -10,6 +10,8 @@ export const DEFAULT_MENU_VISIBILITY: Record<StandardMenuId, MenuVisibilityMode>
   cashbook: 'owner_only',
   staff: 'owner_only',
   backup: 'owner_only',
+  contacts: 'all',
+  deliveries: 'all',
 };
 
 export interface StandardMenuMeta {
@@ -42,7 +44,7 @@ export const STANDARD_MENU_META: StandardMenuMeta[] = [
   {
     id: 'cashbook',
     label: 'Cashbook',
-    description: 'Daily income and expense ledger across Cash, eSewa, Khalti, and Bank.',
+    description: 'Daily income and expense ledger across Cash, Online Transfer, and Bank/Card.',
   },
   {
     id: 'staff',
@@ -50,10 +52,28 @@ export const STANDARD_MENU_META: StandardMenuMeta[] = [
     description: 'Team roster, roles, BS attendance calendar, advances, and payroll.',
   },
   {
+    id: 'contacts',
+    label: 'Contacts & Info',
+    description: 'Directory of customer, supplier, technician, and delivery contacts, addresses, and notes.',
+  },
+  {
+    id: 'deliveries',
+    label: 'Deliveries',
+    description: 'Standalone incoming & outgoing delivery logbook with tracking, COD, and WhatsApp notices.',
+  },
+  {
     id: 'backup',
     label: 'Accounts & Backup',
     description: 'JSON/CSV backups and Google Sheets synchronization.',
   },
+];
+
+export const MENU_ROLE_OPTIONS: {
+  value: 'all' | 'owner_only';
+  label: string;
+}[] = [
+  { value: 'all', label: 'All Users' },
+  { value: 'owner_only', label: 'Admin Only' },
 ];
 
 export const VISIBILITY_OPTIONS: {
@@ -68,16 +88,27 @@ export const VISIBILITY_OPTIONS: {
 export function getMenuVisibility(
   settings: ShopSettings,
   menuId: StandardMenuId
-): MenuVisibilityMode {
+): 'all' | 'owner_only' {
   const configured = settings.menuVisibility?.[menuId];
-  if (configured === 'all' || configured === 'owner_only' || configured === 'hidden') {
-    return configured;
-  }
-  return DEFAULT_MENU_VISIBILITY[menuId];
+  if (configured === 'all') return 'all';
+  if (configured === 'owner_only' || configured === 'hidden') return 'owner_only';
+  return DEFAULT_MENU_VISIBILITY[menuId] === 'all' ? 'all' : 'owner_only';
+}
+
+export function getInventoryImportVisibility(settings: ShopSettings): 'all' | 'owner_only' {
+  return settings.inventoryImportVisibility === 'all' ? 'all' : 'owner_only';
 }
 
 export function getDashboardChartVisibility(settings: ShopSettings): MenuVisibilityMode {
   const configured = settings.dashboardWeeklyChartVisibility;
+  if (configured === 'all' || configured === 'owner_only' || configured === 'hidden') {
+    return configured;
+  }
+  return 'all';
+}
+
+export function getCalendarVisibility(settings: ShopSettings): MenuVisibilityMode {
+  const configured = settings.calendarVisibility;
   if (configured === 'all' || configured === 'owner_only' || configured === 'hidden') {
     return configured;
   }

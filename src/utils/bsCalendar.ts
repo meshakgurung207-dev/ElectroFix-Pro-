@@ -115,14 +115,27 @@ export function todayBS(): BSDate {
   return adToBS(new Date());
 }
 
+const NEPALI_DIGITS = ['०', '१', '२', '३', '४', '५', '६', '७', '८', '९'];
+
+/** Converts ASCII digits 0-9 into Nepali Devanagari digits ०-९ */
+export function toNepaliDigits(value: number | string): string {
+  return String(value).replace(/\d/g, (d) => NEPALI_DIGITS[Number(d)] ?? d);
+}
+
 export function formatBSDate(bs: BSDate): string {
   const m = BS_MONTHS[bs.month - 1];
-  return `${m?.en ?? bs.month} ${bs.day}, ${bs.year} BS`;
+  const monthName = m?.np ?? String(bs.month);
+  return `${monthName} ${toNepaliDigits(bs.day)}, ${toNepaliDigits(bs.year)}`;
+}
+
+export function formatBSShortNP(bs: BSDate): string {
+  const m = BS_MONTHS[bs.month - 1];
+  return `${m?.np ?? ''} ${toNepaliDigits(bs.day)}`;
 }
 
 export function formatBSMonthLabel(year: number, month: number): string {
   const m = BS_MONTHS[month - 1];
-  return `${m?.en ?? month} (${m?.np ?? ''}) ${year}`;
+  return `${m?.np ?? month} ${toNepaliDigits(year)}`;
 }
 
 export interface BSGridDay {

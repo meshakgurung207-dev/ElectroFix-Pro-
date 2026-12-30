@@ -23,11 +23,11 @@ import {
   BS_MONTHS,
   SUPPORTED_BS_YEARS,
   WEEKDAYS,
-  formatBSDate,
   getBSMonthGrid,
   todayBS,
 } from '../utils/bsCalendar';
 import { AmountInput } from './AmountInput';
+import { DualDate } from './DualDate';
 
 const STATUS_CYCLE: AttendanceStatus[] = ['present', 'absent', 'half', 'leave', 'off', 'unmarked'];
 
@@ -392,9 +392,11 @@ export const StaffView: React.FC<StaffViewProps> = ({
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Staff, Salary & BS Calendar
           </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Today: <span className="font-medium text-slate-700">{formatBSDate(currentBS)}</span> · Nepali Bikram Sambat payroll, attendance &amp; monthly vs. daily wage comparison
-          </p>
+          <div className="text-sm text-slate-500 mt-1 flex flex-wrap items-baseline gap-x-2">
+            <span>Today:</span>
+            <DualDate iso={todayISO()} inline size="sm" />
+            <span>· Nepali Bikram Sambat payroll, attendance &amp; monthly vs. daily wage comparison</span>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -1194,8 +1196,7 @@ export const StaffView: React.FC<StaffViewProps> = ({
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                 >
                   <option value="Cash">Cash</option>
-                  <option value="eSewa">eSewa</option>
-                  <option value="Khalti">Khalti</option>
+                  <option value="Online Transfer">Online Transfer</option>
                   <option value="Bank/Card">Bank/Card</option>
                 </select>
               </div>

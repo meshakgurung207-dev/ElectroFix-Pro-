@@ -34,12 +34,12 @@ import {
 import {
   downloadCSV,
   formatNPR,
-  formatShortDate,
   genId,
   getRestockDue,
   getRestockPaid,
   todayISO,
 } from '../utils/storage';
+import { DualDate } from './DualDate';
 import { DeleteRestockModal, RestockBatchItemInput, RestockLogModal } from './RestockLogModal';
 import { PaySupplierDueModal } from './SupplierModal';
 import {
@@ -59,6 +59,7 @@ import { AmountInput } from './AmountInput';
 import { BulkAddProductsModal } from './BulkAddProductsModal';
 import { InventoryExportModal } from './InventoryExportModal';
 import { ImportInventoryCsvModal } from './ImportInventoryCsvModal';
+import { getInventoryImportVisibility, isVisibleForRole } from '../utils/menuVisibility';
 
 const QUICK_PRODUCT_COLORS = [
   '#0f172a',
@@ -168,6 +169,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const canImportCsv = isVisibleForRole(
+    getInventoryImportVisibility(data.settings),
+    ownerUnlocked
+  );
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [pSku, setPSku] = useState('');
   const [pName, setPName] = useState('');
@@ -551,14 +556,16 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
               Cart ({cart.reduce((s, i) => s + i.qty, 0)}) · Checkout
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setImportModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            Import CSV
-          </button>
+          {canImportCsv && (
+            <button
+              type="button"
+              onClick={() => setImportModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Import CSV
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setExportModalOpen(true)}
@@ -829,8 +836,8 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                         </div>
                         <div className="text-xs text-slate-500">{p.type}</div>
                       </td>
-                      <td className="px-4 py-3 text-xs text-slate-600 whitespace-nowrap font-mono">
-                        {formatShortDate(p.arrivalDate)}
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <DualDate iso={p.arrivalDate} />
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         <div className={`font-mono font-semibold tabular-nums ${outOfStock || isLow ? 'text-red-600' : 'text-slate-900'}`}>
@@ -974,10 +981,10 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                       const paid = getRestockPaid(log);
                       return (
                         <tr key={log.id} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="px-5 py-2.5 font-mono text-slate-600 whitespace-nowrap">
-                            {formatShortDate(log.arrivalDate)}
+                          <td className="px-5 py-2.5 whitespace-nowrap">
+                            <DualDate iso={log.arrivalDate} />
                             {log.editedAt && (
-                              <span className="ml-1.5 font-sans text-[11px] text-slate-400">· Edited</span>
+                              <span className="font-sans text-[11px] text-slate-400">Edited</span>
                             )}
                           </td>
                           <td className="px-4 py-2.5">
@@ -1861,14 +1868,16 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
         onRecordExport={onRecordExport}
       />
 
-      <ImportInventoryCsvModal
-        open={importModalOpen}
-        data={data}
-        ownerUnlocked={ownerUnlocked}
-        mainCategories={mainCategories}
-        onClose={() => setImportModalOpen(false)}
-        onImport={onImportProducts}
-      />
+      {canImportCsv && (
+        <ImportInventoryCsvModal
+          open={importModalOpen}
+          data={data}
+          ownerUnlocked={ownerUnlocked}
+          mainCategories={mainCategories}
+          onClose={() => setImportModalOpen(false)}
+          onImport={onImportProducts}
+        />
+      )}
 
       <BulkAddProductsModal
         open={bulkModalOpen}

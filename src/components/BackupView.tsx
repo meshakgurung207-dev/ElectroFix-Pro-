@@ -30,8 +30,9 @@ import {
   SpreadsheetMeta,
   syncAppDataToSpreadsheet,
 } from '../utils/googleWorkspace';
-import { downloadCSV, formatDateTime, todayISO } from '../utils/storage';
+import { downloadCSV, todayISO } from '../utils/storage';
 import { buildCategoryMap, getProductCategoryDisplay } from '../utils/categories';
+import { DualDateTime } from './DualDate';
 
 interface BackupViewProps {
   data: AppData;
@@ -413,8 +414,9 @@ export const BackupView: React.FC<BackupViewProps> = ({
               <p className="text-xs text-slate-500 mt-0.5 max-w-2xl">
                 Connect your Google Account to browse spreadsheets in Google Drive, create a new shop workbook, sync live records, and inspect sheet tabs directly.
                 {data.settings.lastSyncedAt && (
-                  <span className="ml-1.5 text-emerald-700 font-medium">
-                    Last sync: {formatDateTime(data.settings.lastSyncedAt)}
+                  <span className="ml-1.5 text-emerald-700 font-medium inline-flex flex-wrap items-baseline gap-1.5">
+                    <span>Last sync:</span>
+                    <DualDateTime iso={data.settings.lastSyncedAt} inline />
                   </span>
                 )}
               </p>
@@ -742,7 +744,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
                         >
                           {b.status}
                         </span>
-                        <span className="font-mono text-slate-400">{formatDateTime(b.timestamp)}</span>
+                        <DualDateTime iso={b.timestamp} inline />
                       </div>
                     </div>
                   ))}

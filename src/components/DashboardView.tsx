@@ -12,11 +12,11 @@ import {
 import { AppData, RepairTicket, SaleItem, ShopSettings, ViewId } from '../types';
 import {
   formatNPR,
-  formatShortDate,
   getRestockDue,
   todayISO,
 } from '../utils/storage';
 import { WeeklyRevenueChart } from './WeeklyRevenueChart';
+import { formatDualDateSummary } from './DualCalendarWidget';
 
 interface DashboardViewProps {
   data: AppData;
@@ -47,6 +47,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 }) => {
   const [inventoryQuery, setInventoryQuery] = useState('');
   const today = todayISO();
+  const todayDual = useMemo(() => formatDualDateSummary(today), [today]);
 
   const metrics = useMemo(() => {
     const todaySales = data.sales
@@ -177,9 +178,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 truncate">
                 {data.settings.shopName || 'Live Shop Dashboard'}
               </h1>
-              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-                {formatShortDate(today)}
-              </p>
+              <div className="mt-1 space-y-0.5 text-sm font-bold leading-snug">
+                <div className="text-blue-700">{todayDual.bs}</div>
+                <div className="text-slate-900">{todayDual.ad}</div>
+              </div>
             </div>
           </div>
 
